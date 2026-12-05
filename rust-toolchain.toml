@@ -1,0 +1,4 @@
+# The same toolchain benilla pins, so one installed toolchain builds both.
+[toolchain]
+channel = "1.98.1"
+components = ["clippy", "rustfmt"]

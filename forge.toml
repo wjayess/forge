@@ -1,0 +1,31 @@
+# forge configuration (written by forge; comments are not preserved).
+# Relative folder paths are relative to this file.
+
+[client]
+folder = "../../client"
+
+[server]
+folder = "../../server"
+
+[database]
+use_server_conf = true
+host = "127.0.0.1"
+port = 3306
+user = "mangos"
+password = "mangos"
+world_db = "mangos"
+patch = 10
+auto_connect = true
+
+[viewer]
+start_map = 0
+start_position = [
+    -8949.9501953125,
+    -132.49000549316406,
+    83.5,
+]
+label_distance = 80.0
+model_distance = 250.0
+camera_speed = 60.0
+bookmarks = []
+view_as = "alliance"

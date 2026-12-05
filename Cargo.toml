@@ -1,0 +1,79 @@
+[package]
+name = "forge"
+version = "0.1.0"
+edition = "2021"
+description = "forge: an all-in-one world editor for VMaNGOS + benilla (WoW 1.12.1). Stage 1: the world viewer."
+publish = false
+
+[dependencies]
+# The renderer is benilla's own engine, so forge shows the world exactly as the client draws it.
+# Path dependencies into the benilla checkout next door (WoWServer/src/benilla); nothing in benilla
+# is modified. `benilla-assets`/`-formats` come without default features, as benilla's own crates
+# take them; `benilla-world`'s default `dev` feature forwards theirs.
+benilla-world = { path = "../benilla/crates/benilla-world" }
+benilla-assets = { path = "../benilla/crates/benilla-assets", default-features = false }
+benilla-formats = { path = "../benilla/crates/benilla-formats", default-features = false }
+
+# The same Bevy and feature set as benilla's workspace, so the two resolve to one Bevy.
+bevy = { version = "0.18.1", default-features = false, features = [
+    "default_app",
+    "default_platform",
+    "2d_bevy_render",
+    "3d_bevy_render",
+    "ui_api",
+    "ui_bevy_render",
+    "scene",
+    "picking",
+    # The editors' ▶ (an NPC's greeting): Bevy's own player. Its decoders stay off; forge
+    # decodes the archives' WAV and MP3 sounds with symphonia (below), as benilla does.
+    "bevy_audio",
+] }
+# The editor UI. 0.39 is the bevy_egui line for Bevy 0.18, the one benilla's debug panel uses.
+bevy_egui = "0.39"
+
+# The VMaNGOS database: a pure-Rust MySQL client, so it builds the same on macOS and Windows with
+# no system libraries. No TLS yet; add the `rustls-tls` feature when the server moves off-box.
+mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
+
+# The start screen's Browse… buttons: the system folder picker (AppKit on macOS, Win32 on
+# Windows), the same crate and features benilla uses for its dialogs.
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+
+# The world trace (what blocks a click or a name), through the engine's colliders; benilla-world's
+# own version, already in the tree.
+avian3d = { version = "0.6", default-features = false }
+
+# Rasterizes spawn names in the game's own font (FRIZQT__.TTF from the MPQs); already in the tree
+# through egui, pure Rust on both platforms.
+ab_glyph = "0.2"
+
+# Error plumbing for the body compositor's texture reads (benilla's own error type).
+anyhow = "1"
+
+# The history: rows stored as JSON with their exact MySQL types, and file versions named by their
+# SHA-256. Both already in the tree (same versions as the lockfile).
+serde_json = "1"
+sha2 = "0.10"
+
+# The archives' sounds (WAV: PCM and ADPCM; MP3) for the editors' ▶, decoded to samples that
+# Bevy's player plays. benilla's own version and features, already downloaded.
+symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "adpcm", "mp3"] }
+
+# forge.toml
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[patch.crates-io]
+# benilla's patched wgpu-hal (a presentation stall is waited out, not turned into a lost device).
+# Patches only apply from the root workspace, so forge repeats the one that matters to rendering.
+wgpu-hal = { path = "../benilla/third_party/wgpu-hal" }
+
+# benilla's build tuning, repeated because profiles only apply from the root workspace.
+# Dependencies at opt-level 3 in dev: at opt-level 0, collision and streaming crawl.
+[profile.dev.package."*"]
+opt-level = 3
+codegen-units = 1
+
+[profile.dev]
+opt-level = 1
+lto = "off"
