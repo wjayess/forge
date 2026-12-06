@@ -102,6 +102,12 @@ impl Store {
         }
     }
 
+    /// Whether something is kept under `hash` (a sandbox folder that was lost takes its
+    /// store with it, while the history in the database stays).
+    pub fn has(&self, hash: &str) -> bool {
+        self.path(hash).is_file()
+    }
+
     /// The contents stored under `hash`, checked against it.
     pub fn get(&self, hash: &str) -> std::io::Result<Vec<u8>> {
         let bytes = std::fs::read(self.path(hash))?;

@@ -28,7 +28,6 @@ const SOURCES_SHOWN: usize = 100;
 pub struct ItemSummary {
     pub entry: u32,
     pub name: String,
-    pub name_lc: String,
     pub quality: i64,
     pub class: i64,
     pub subclass: i64,
@@ -59,6 +58,7 @@ pub struct Sources {
     pub more: Vec<&'static str>,
 }
 
+#[cfg(test)]
 impl Sources {
     pub fn is_empty(&self) -> bool {
         self.creatures.is_empty()
@@ -125,7 +125,6 @@ pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<ItemSummary>
         let name = name.unwrap_or_default();
         let s = ItemSummary {
             entry,
-            name_lc: name.to_lowercase(),
             name,
             quality,
             class,
@@ -670,7 +669,7 @@ mod db_tests {
                 own: false,
                 row: 0,
                 column: BY_ENTRY,
-                owner: crate::list_editor::Owner::Item,
+                owner: crate::lists::Owner::Item,
                 entry: 600,
                 parent: None,
             };
@@ -695,7 +694,7 @@ mod db_tests {
             own: true,
             row: 0,
             column: "disenchant_id",
-            owner: crate::list_editor::Owner::Item,
+            owner: crate::lists::Owner::Item,
             entry: 601,
             parent: None,
         };

@@ -108,3 +108,6 @@ zsdoc/data
 !/tests/_output/.gitkeep
 
 # End of https://www.toptal.com/developers/gitignore/api/macos,visualstudiocode,rust,zsh
+# The web UI prototype: built by build.rs, embedded in forge
+ui/node_modules/
+ui/dist/

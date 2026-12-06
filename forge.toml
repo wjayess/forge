@@ -11,11 +11,19 @@ folder = "../../server"
 use_server_conf = true
 host = "127.0.0.1"
 port = 3306
-user = "mangos"
-password = "mangos"
 world_db = "mangos"
 patch = 10
 auto_connect = true
+
+[sandbox]
+folder = "../forge-sandbox"
+world_db = "forge_world"
+meta_db = "forge_meta"
+db_user = "forge"
+db_password = "forge"
+characters_db = "forge_characters"
+logs_db = "forge_logs"
+test_realm = "Forge Test"
 
 [viewer]
 start_map = 0
@@ -24,8 +32,18 @@ start_position = [
     -132.49000549316406,
     83.5,
 ]
-label_distance = 80.0
-model_distance = 250.0
+view_distance = 250.0
 camera_speed = 60.0
 bookmarks = []
-view_as = "alliance"
+max_fps = 0
+volume = 1.0
+
+[play]
+benilla = ""
+profile = ""
+
+[publish]
+sql_folder = "../custom-sql"
+
+[edit]
+waypoints_follow = true

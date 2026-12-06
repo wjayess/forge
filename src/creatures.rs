@@ -33,11 +33,7 @@ pub struct CreatureSummary {
     pub level_max: i64,
     pub display: u32,
     pub rank: i64,
-    pub faction: i64,
     pub kind: i64,
-    pub equipment: i64,
-    pub name_lc: String,
-    pub subname_lc: String,
 }
 
 /// One creature, loaded.
@@ -59,40 +55,33 @@ impl CreatureRecord {
     }
 }
 
-/// entry, patch, name, subname, level_min, level_max, display_id1, rank, faction, type,
-/// equipment_id.
-type SummaryRow = (u32, u32, Option<String>, Option<String>, i64, i64, i64, i64, i64, i64, i64);
+/// entry, patch, name, subname, level_min, level_max, display_id1, rank, type.
+type SummaryRow = (u32, u32, Option<String>, Option<String>, i64, i64, i64, i64, i64);
 
 /// Every creature's effective row, by entry.
 pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<CreatureSummary>, HistoryError> {
     let rows: Vec<SummaryRow> = conn.exec(
         format!(
             "SELECT `entry`, `patch`, `name`, `subname`, `level_min`, `level_max`, \
-                    `display_id1`, `rank`, `faction`, `type`, `equipment_id` \
+                    `display_id1`, `rank`, `type` \
              FROM {}.`creature_template` WHERE `patch` <= ? ORDER BY `entry`, `patch`",
             q(world)
         ),
         (patch,),
     )?;
     let mut out: Vec<CreatureSummary> = Vec::new();
-    for (entry, _, name, subname, level_min, level_max, display, rank, faction, kind, equipment) in
-        rows
-    {
+    for (entry, _, name, subname, level_min, level_max, display, rank, kind) in rows {
         let name = name.unwrap_or_default();
         let subname = subname.unwrap_or_default();
         let s = CreatureSummary {
             entry,
-            name_lc: name.to_lowercase(),
-            subname_lc: subname.to_lowercase(),
             name,
             subname,
             level_min,
             level_max,
             display: display.max(0) as u32,
             rank,
-            faction,
             kind,
-            equipment,
         };
         // Rows come by entry then patch: a later one replaces the earlier.
         match out.last_mut() {
@@ -295,6 +284,34 @@ fn new_row(conn: &mut Conn, world: &str, nc: &NewCreature) -> Result<Row, Histor
     Ok(row)
 }
 
+/// The classes `creature_classlevelstats` has: mangosd won't start with a creature of any
+/// other (0 included: it exits at "Missing creature CLS data").
+pub(crate) const CLASSES: &[(i64, &str)] = &[
+    (1, "Warrior"),
+    (2, "Paladin"),
+    (4, "Rogue"),
+    (8, "Mage"),
+];
+
+/// `npc_flags` (`UNIT_NPC_FLAG_*`, 1.12).
+pub(crate) const NPC_FLAGS: &[(i64, &str)] = &[
+    (0x1, "Gossip"),
+    (0x2, "Quest giver"),
+    (0x4, "Vendor"),
+    (0x8, "Flight master"),
+    (0x10, "Trainer"),
+    (0x20, "Spirit healer"),
+    (0x40, "Spirit guide"),
+    (0x80, "Innkeeper"),
+    (0x100, "Banker"),
+    (0x200, "Petitioner"),
+    (0x400, "Tabard designer"),
+    (0x800, "Battlemaster"),
+    (0x1000, "Auctioneer"),
+    (0x2000, "Stable master"),
+    (0x4000, "Repairs"),
+];
+
 #[cfg(test)]
 mod db_tests {
     use super::*;
@@ -496,7 +513,7 @@ mod db_tests {
         record::set_text(&mut after.rows_mut(TEMPLATE)[0], "name", "Hogger the Great");
         let table = lists::load(&mut c, &world, &real, 10, &LOOT, 448).unwrap();
         assert_eq!(table.users.len(), 2);
-        let save = AttachedSave { after: with_item(&table, 2), before: table, own: false, row: 0, column: "loot_id", owner: crate::list_editor::Owner::Creature, entry: 448, parent: None };
+        let save = AttachedSave { after: with_item(&table, 2), before: table, own: false, row: 0, column: "loot_id", owner: crate::lists::Owner::Creature, entry: 448, parent: None };
         let items = save_all(&mut h, &mut c, &world, &real, 10, &hog, &after, &[save], &[]).unwrap();
         let id = h.record(&mut c, "Edit creature Hogger (448)", None, &items).unwrap();
         assert_eq!(loot_rows(&mut c, 448), vec![1, 2]);
@@ -509,7 +526,7 @@ mod db_tests {
         // Just for Hogger: a copy under a new id (448 is taken: one past the highest), only
         // Hogger points at it, the shared table stays.
         let table = lists::load(&mut c, &world, &real, 10, &LOOT, 448).unwrap();
-        let save = AttachedSave { after: with_item(&table, 3), before: table, own: true, row: 0, column: "loot_id", owner: crate::list_editor::Owner::Creature, entry: 448, parent: None };
+        let save = AttachedSave { after: with_item(&table, 3), before: table, own: true, row: 0, column: "loot_id", owner: crate::lists::Owner::Creature, entry: 448, parent: None };
         let items =
             save_all(&mut h, &mut c, &world, &real, 10, &hog, &hog.record.clone(), &[save], &[]).unwrap();
         h.record(&mut c, "Edit creature Hogger (448)", None, &items).unwrap();
@@ -532,7 +549,7 @@ mod db_tests {
             own: true,
             row: 0,
             column: "equipment_id",
-            owner: crate::list_editor::Owner::Creature,
+            owner: crate::lists::Owner::Creature,
             entry: 99,
             parent: None,
         };
@@ -723,7 +740,7 @@ mod db_tests {
             own: true,
             row: 0,
             column: BY_ENTRY,
-            owner: crate::list_editor::Owner::Creature,
+            owner: crate::lists::Owner::Creature,
             entry: 448,
             parent: Some((LOOT.key, 448)),
         };
@@ -733,7 +750,7 @@ mod db_tests {
             own: false,
             row: 0,
             column: "loot_id",
-            owner: crate::list_editor::Owner::Creature,
+            owner: crate::lists::Owner::Creature,
             entry: 448,
             parent: None,
         };

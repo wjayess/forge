@@ -21,7 +21,7 @@ use mysql::{Conn, Value};
 use crate::dbc_table::{id_of, DbcTable, Kind};
 use crate::display_dbc::{self, DISPLAY_EXTRA, DISPLAY_INFO, MODEL_DATA, NPC_SOUNDS, SOUND_ENTRIES};
 use crate::history::{q, History, HistoryError, Item, Row};
-use crate::record::{self, int, Record};
+use crate::record::{self, float, int, text, Record};
 use crate::sandbox::SandboxSetup;
 
 /// The record's parts.
@@ -42,8 +42,6 @@ pub struct DisplaySummary {
     pub user: String,
     pub users: u32,
     pub humanoid: bool,
-    /// For the search: model and user, lowercased.
-    pub lc: String,
 }
 
 /// A model display can use.
@@ -102,21 +100,6 @@ pub struct LookRanges {
     /// Hair colours for each hair style.
     pub hair_colors: HashMap<u32, u32>,
     pub facial_hair: u32,
-}
-
-impl LookRanges {
-    /// Faces for a skin colour (else the most any skin colour has).
-    pub fn faces_for(&self, skin: u32) -> u32 {
-        self.faces.get(&skin).copied().unwrap_or_else(|| self.faces.values().copied().max().unwrap_or(0))
-    }
-
-    /// Hair colours for a hair style (else the most any style has).
-    pub fn hair_colors_for(&self, style: u32) -> u32 {
-        self.hair_colors
-            .get(&style)
-            .copied()
-            .unwrap_or_else(|| self.hair_colors.values().copied().max().unwrap_or(0))
-    }
 }
 
 /// Every race and sex's [`LookRanges`] from the chain's tables (missing tables count nothing).
@@ -314,7 +297,6 @@ pub fn catalog(
         let ext = int(r, "ExtendedDisplayInfoID") as u32;
         displays.push(DisplaySummary {
             id,
-            lc: format!("{} {}", model.to_lowercase(), user.to_lowercase()),
             model,
             user,
             users: n,
@@ -724,3 +706,50 @@ mod tests {
         assert_eq!(model_name("Character\\Human\\Male\\HumanMale.mdx"), "HumanMale");
     }
 }
+
+/// A display's list line: "Gnoll · Hogger", "Gnoll", or its id when it names no model.
+pub fn display_text(s: &DisplaySummary) -> String {
+    match (s.model.is_empty(), s.user.is_empty()) {
+        (true, _) => format!("Display {}", s.id),
+        (false, true) => s.model.clone(),
+        (false, false) => format!("{} · {}", s.model, s.user),
+    }
+}
+
+/// The edited display as the engine resolves one (`CreatureCatalog::model`).
+pub(crate) fn want(cat: &DisplayCatalog, info: &Row, extra: Option<&Row>, sig: u64) -> Option<crate::models::PreviewWant> {
+    let m = cat.models.iter().find(|m| m.id == int(info, "ModelID") as u32)?;
+    let scale = match float(info, "CreatureModelScale") as f32 {
+        s if s > 0.0 => s,
+        _ => 1.0,
+    };
+    let some = |s: String| (!s.is_empty()).then_some(s);
+    let textures = [0, 1, 2].map(|i| some(text(info, &format!("TextureVariation{i}"))));
+    let humanoid = (int(info, "ExtendedDisplayInfoID") != 0)
+        .then(|| extra.map(|e| benilla_formats::NpcAppearance {
+            race: int(e, "Race") as u8,
+            sex: int(e, "Sex") as u8,
+            skin: int(e, "SkinColor") as u8,
+            face: int(e, "FaceType") as u8,
+            hair_style: int(e, "HairStyle") as u8,
+            hair_color: int(e, "HairColor") as u8,
+            facial_hair: int(e, "FacialHair") as u8,
+            equipment: std::array::from_fn(|i| int(e, &format!("Equipment{i}")) as u32),
+            bake_name: some(text(e, "BakeName")),
+        }))
+        .flatten();
+    Some(crate::models::PreviewWant {
+        sig,
+        model: benilla_formats::CreatureModel {
+            model_path: m.path.clone(),
+            scale: m.scale * scale,
+            textures,
+            npc_appearance: humanoid,
+            blood_display: int(info, "BloodLevel") as i32,
+            blood_model: m.blood,
+            collision_height: m.collision_height,
+        },
+        display_scale: scale,
+    })
+}
+

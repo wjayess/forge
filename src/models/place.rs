@@ -72,6 +72,8 @@ pub struct Placed {
     pub root: Entity,
     pub height: f32,
     pub radius: f32,
+    /// The box a click takes it by ([`crate::spawns::PickBox`]): the body's, with its mount's.
+    pub bounds: crate::spawns::PickBox,
     /// The selection ring's radius: the body's footprint, or the mount's under a rider.
     pub ring: f32,
     /// Where the overhead name hangs ([`crate::spawns::Overhead`]).
@@ -551,6 +553,7 @@ pub fn place(
     let mut extras = Vec::new();
     let mut height = body.height;
     let mut radius = body.radius;
+    let mut bounds = body.pick;
     let mut ring = body.ring;
 
     // The mount, and the saddle the rider's rig is framed on.
@@ -595,6 +598,10 @@ pub fn place(
         }
         height = m.height * ms + body.height * 0.6;
         radius = radius.max(m.radius * ms);
+        // The rider sits about where the mount's back is.
+        let mount_box = m.pick.scaled(ms);
+        let back = mount_box.center.y + mount_box.half.y * 0.4;
+        bounds = mount_box.with(body.pick.raised(back));
         // The client sizes a rider's ring from the mount's footprint at the mount's scale.
         ring = m.ring * ms;
     }
@@ -680,6 +687,7 @@ pub fn place(
         root,
         height: height * scale,
         radius: radius * scale,
+        bounds: bounds.scaled(scale),
         ring: ring * scale,
         overhead,
     }

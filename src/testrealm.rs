@@ -22,13 +22,10 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_egui::{egui, EguiContexts};
 
 use crate::config::{normalize, ForgeConfig};
-use crate::copy::copy_icon;
 use crate::db::{Db, PrepError, SpawnsEdited};
 use crate::process::{Process, StopBy, LOG_LINES};
-use crate::realmd::Realmd;
 use crate::sandbox::SandboxSetup;
 
 pub struct TestRealmPlugin;
@@ -177,7 +174,8 @@ pub enum RealmState {
 #[derive(Resource)]
 pub struct TestRealm {
     pub state: RealmState,
-    pub show: bool,
+    /// Something the Servers window explains happened (the realm is missing): open it.
+    pub wants_window: bool,
     server: Option<Process>,
     /// When a stop was asked for, to kill it after [`STOP_WAIT`].
     stop_asked: Option<Instant>,
@@ -191,14 +189,13 @@ pub struct TestRealm {
     pub missing: Option<String>,
     /// The last lines of a run that ended, kept for the window.
     last_log: Vec<String>,
-    pub confirm_reset: bool,
 }
 
 impl Default for TestRealm {
     fn default() -> Self {
         Self {
             state: RealmState::Stopped,
-            show: false,
+            wants_window: false,
             server: None,
             stop_asked: None,
             restart: false,
@@ -206,7 +203,6 @@ impl Default for TestRealm {
             realm: None,
             missing: None,
             last_log: Vec::new(),
-            confirm_reset: false,
         }
     }
 }
@@ -266,7 +262,7 @@ impl TestRealm {
 }
 
 /// The test realm's files.
-fn paths(setup: &SandboxSetup) -> (PathBuf, PathBuf, PathBuf) {
+pub(crate) fn paths(setup: &SandboxSetup) -> (PathBuf, PathBuf, PathBuf) {
     let dir = setup.server_dir();
     (
         dir.join("mangosd.conf"),
@@ -364,7 +360,8 @@ fn drive(
             Err(PrepError::NoRealm(why)) => {
                 realm.missing = Some(why);
                 realm.state = RealmState::Stopped;
-                realm.show = true;
+                // The Servers window shows the SQL that adds it.
+                realm.wants_window = true;
             }
             Err(PrepError::Failed(e)) => realm.state = RealmState::Crashed(e),
         }
@@ -417,251 +414,16 @@ fn stop_on_exit(mut exits: MessageReader<AppExit>, mut realm: ResMut<TestRealm>)
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// The interface.
-
-/// The status bar's piece.
-pub fn status(ui: &mut egui::Ui, realm: &TestRealm) {
-    let (text, color) = match &realm.state {
-        RealmState::Stopped => return,
-        RealmState::Preparing | RealmState::Starting => {
-            ("Test realm starting…".to_string(), egui::Color32::YELLOW)
-        }
-        RealmState::Running if realm.changes > 0 => (
-            format!("Test realm: {} change(s) since start", realm.changes),
-            egui::Color32::from_rgb(240, 170, 80),
-        ),
-        RealmState::Running => (
-            "Test realm running".to_string(),
-            egui::Color32::from_rgb(120, 220, 120),
-        ),
-        RealmState::Stopping => ("Test realm stopping…".to_string(), egui::Color32::YELLOW),
-        RealmState::Crashed(_) => (
-            "Test realm stopped unexpectedly".to_string(),
-            egui::Color32::from_rgb(240, 110, 110),
-        ),
-    };
-    ui.separator();
-    ui.colored_label(color, text);
-}
-
-/// The Servers window (login server, test realm), on the editor's egui pass.
-pub fn test_realm_window(
-    mut contexts: EguiContexts,
-    mut realm: ResMut<TestRealm>,
-    mut realmd: ResMut<Realmd>,
-    mut play: ResMut<crate::play::Play>,
-    mut live: ResMut<crate::live::Live>,
-    mut db: ResMut<Db>,
-    setup: Option<Res<SandboxSetup>>,
-) -> Result {
-    let ctx = contexts.ctx_mut()?.clone();
-    crate::play::restart_prompt(&ctx, &mut play, &mut realm, &mut realmd, &mut db);
-    if !realm.show {
-        return Ok(());
-    }
-    let mut open = !crate::esc::closes(&ctx, egui::Id::new("forge_test_realm"));
-    let ready = db.sandbox_ready();
-    crate::windows::fixed(
-        egui::Window::new("Servers").id(egui::Id::new("forge_test_realm")),
-        &ctx,
-        Some(egui::vec2(680.0, 680.0)),
-    )
-        .open(&mut open)
-        .show(&ctx, |ui| {
-            crate::fields::scroll().auto_shrink([false, false]).show(ui, |ui| {
-            ui.heading("Game (benilla)");
-            crate::play::section(ui, &play, setup.as_deref());
-            crate::live::game_section(ui, &live);
-            ui.add_space(6.0);
-            ui.separator();
-            ui.heading("Login server (realmd)");
-            crate::realmd::section(ui, &mut realmd);
-            if matches!(
-                realmd.state,
-                crate::realmd::LoginState::Starting | crate::realmd::LoginState::Stopping
-            ) {
-                ctx.request_repaint_after(Duration::from_millis(250));
-            }
-            ui.add_space(6.0);
-            ui.separator();
-            ui.heading("Test realm");
-            let name = setup
-                .as_ref()
-                .map_or("Forge Test".into(), |s| s.test_realm.clone());
-            ui.label(format!(
-                "A second mangosd playing the sandbox. It shows in your realm list as \"{name}\"; \
-                 log in with your usual account. Start also starts the login server if it's off."
-            ));
-            ui.add_space(4.0);
-            let (state, color) = match &realm.state {
-                RealmState::Stopped => ("Stopped".to_string(), egui::Color32::GRAY),
-                RealmState::Preparing => (
-                    "Preparing (copying databases the first time)…".to_string(),
-                    egui::Color32::YELLOW,
-                ),
-                RealmState::Starting => ("Starting…".to_string(), egui::Color32::YELLOW),
-                RealmState::Running => (
-                    "Running".to_string(),
-                    egui::Color32::from_rgb(120, 220, 120),
-                ),
-                RealmState::Stopping => (
-                    "Stopping (saving players)…".to_string(),
-                    egui::Color32::YELLOW,
-                ),
-                RealmState::Crashed(e) => (
-                    format!("Stopped: {e}"),
-                    egui::Color32::from_rgb(240, 110, 110),
-                ),
-            };
-            ui.horizontal(|ui| {
-                ui.label("Status");
-                ui.colored_label(color, state);
-                if let Some((id, port)) = realm.realm {
-                    ui.label(egui::RichText::new(format!("realm {id}, port {port}")).weak());
-                }
-            });
-            if realm.state == RealmState::Running && realm.changes > 0 {
-                ui.colored_label(
-                    egui::Color32::from_rgb(240, 170, 80),
-                    format!(
-                        "{} change(s) since it started: restart to see them in game.",
-                        realm.changes
-                    ),
-                );
-            }
-            if matches!(realm.state, RealmState::Preparing) {
-                if let Some(p) = &db.progress {
-                    ui.label(&p.stage);
-                    let f = if p.total > 0 {
-                        p.done as f32 / p.total as f32
-                    } else {
-                        0.0
-                    };
-                    ui.add(egui::ProgressBar::new(f).show_percentage());
-                }
-            }
-            if realm.busy() {
-                ctx.request_repaint_after(Duration::from_millis(250));
-            }
-
-            ui.horizontal(|ui| {
-                let busy = realm.busy();
-                let start = ui
-                    .add_enabled(ready && !busy, egui::Button::new("Start"))
-                    .on_disabled_hover_text(if ready {
-                        "Already running"
-                    } else {
-                        "Create the sandbox first (Server › Sandbox…)"
-                    });
-                if start.clicked() {
-                    realmd.ensure_running();
-                    realm.start(&mut db);
-                }
-                let running = matches!(realm.state, RealmState::Starting | RealmState::Running);
-                if ui.add_enabled(running, egui::Button::new("Stop")).clicked() {
-                    realm.stop();
-                }
-                if ui
-                    .add_enabled(ready && running, egui::Button::new("Restart"))
-                    .clicked()
-                {
-                    realm.restart(&mut db);
-                }
-                ui.separator();
-                if ui
-                    .add_enabled(ready && !busy, egui::Button::new("Reset test characters…"))
-                    .on_hover_text("Copy your real characters database over the test realm's")
-                    .on_disabled_hover_text("Stop the test realm first")
-                    .clicked()
-                {
-                    realm.confirm_reset = true;
-                }
-            });
-
-            if let Some(why) = realm.missing.clone() {
-                ui.separator();
-                ui.colored_label(egui::Color32::from_rgb(240, 170, 80), why);
-                ui.label("Add it once as the MySQL root user, then press Start:");
-                let sql = REALM_SQL.replace("{name}", &name);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("SQL").strong());
-                    copy_icon(ui, "realm-sql", sql.clone());
-                });
-                crate::fields::scroll()
-                    .id_salt("realm_sql")
-                    .max_height(140.0)
-                    .show(ui, |ui| {
-                        ui.monospace(sql);
-                    });
-            }
-
-            ui.separator();
-            if let Some(setup) = setup.as_deref() {
-                let (conf, _, console) = paths(setup);
-                for (label, p) in [("Conf", conf), ("Console log", console)] {
-                    ui.horizontal(|ui| {
-                        ui.label(label);
-                        let text = p.display().to_string();
-                        ui.monospace(&text);
-                        copy_icon(ui, ("realm-path", label), text);
-                    });
-                }
-            }
-            let lines = realm.log(LOG_LINES);
-            crate::fields::scroll()
-                .id_salt("realm_log")
-                .stick_to_bottom(true)
-                .max_height(240.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    if lines.is_empty() {
-                        ui.label(egui::RichText::new("No output yet.").weak());
-                    }
-                    for line in lines {
-                        ui.monospace(line);
-                    }
-                });
-            ui.add_space(6.0);
-            ui.separator();
-            ui.heading("Real server (mangosd)");
-            crate::live::server_section(ui, &mut live);
-            });
-        });
-    if !open {
-        realm.show = false;
-    }
-
-    if realm.confirm_reset {
-        // Esc = Cancel.
-        let mut close = crate::esc::closes(&ctx, egui::Id::new("forge_realm_reset"));
-        egui::Window::new("Reset test characters")
-            .id(egui::Id::new("forge_realm_reset"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(&ctx, |ui| {
-                ui.label(
-                    "Replace the test realm's characters with a fresh copy of your real ones? \
-                     Anything done on the test realm (levels, items, new characters) is lost. \
-                     Your real characters are only read.",
-                );
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Reset").clicked() {
-                        realm.reset_characters(&mut db);
-                        close = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        close = true;
-                    }
-                });
-            });
-        if close {
-            realm.confirm_reset = false;
-        }
-    }
-    Ok(())
+/// The status bar's piece: its text and tone, when there is something to say.
+pub fn status(realm: &TestRealm) -> Option<(String, &'static str)> {
+    Some(match &realm.state {
+        RealmState::Stopped => return None,
+        RealmState::Preparing | RealmState::Starting => ("Test realm starting…".to_string(), "warn"),
+        RealmState::Running if realm.changes > 0 => (format!("Test realm: {} change(s) since start", realm.changes), "amber"),
+        RealmState::Running => ("Test realm running".to_string(), "ok"),
+        RealmState::Stopping => ("Test realm stopping…".to_string(), "warn"),
+        RealmState::Crashed(_) => ("Test realm stopped unexpectedly".to_string(), "bad"),
+    })
 }
 
 #[cfg(test)]

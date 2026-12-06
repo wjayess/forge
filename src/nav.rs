@@ -68,6 +68,29 @@ pub struct NavReadout {
     pub load_fraction: f32,
 }
 
+/// A few well-known places to start from; the Z is a street-level spot in each.
+pub const CITIES: &[(&str, u32, [f32; 3])] = &[
+    ("Stormwind", 0, [-8833.38, 628.63, 94.01]),
+    ("Ironforge", 0, [-4918.88, -940.41, 501.56]),
+    ("Undercity", 0, [1584.07, 241.99, -52.15]),
+    ("Orgrimmar", 1, [1629.36, -4373.39, 31.26]),
+    ("Thunder Bluff", 1, [-1277.37, 124.80, 131.29]),
+    ("GM Island", 1, [16222.1, 16252.1, 12.59]),
+];
+
+/// Parse `.go xyz x y z [map]`, or just `x y z [map]` / `x, y, z`.
+pub fn parse_go(text: &str) -> Option<([f32; 3], Option<u32>)> {
+    let nums: Vec<f32> = text
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter_map(|t| t.parse().ok())
+        .collect();
+    match nums.as_slice() {
+        [x, y, z] => Some(([*x, *y, *z], None)),
+        [x, y, z, m, ..] if *m >= 0.0 && m.fract() == 0.0 => Some(([*x, *y, *z], Some(*m as u32))),
+        _ => None,
+    }
+}
+
 pub struct NavPlugin;
 
 impl Plugin for NavPlugin {

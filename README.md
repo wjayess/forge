@@ -31,34 +31,49 @@ cargo run --release
 The first build takes a while (it compiles Bevy and benilla's engine). The toolchain is pinned to
 benilla's (`rust-toolchain.toml`), so the one you build benilla with builds forge too.
 
-`./build.sh` builds a release and installs it to `WoWServer/tools/forge` (`./build.sh -r` also
-starts it). The `forge.toml` there is the one that build uses; it's seeded once and then kept.
+`./build.sh` is the same build (`cargo build --release`, into `target/release`);
+`./build.sh -r` also starts it. forge is the one file `target/release/forge` (`forge.exe`):
+copy it anywhere and run it. It keeps its `forge.toml` beside itself and makes one the first
+time it runs there. The build also builds the page in `ui/` with npm (see `ui/README.md`), so
+Node is needed to build, never to run.
 
 ## First start
 
-forge opens on its start screen and loads nothing until you give it two folders:
+forge always opens with its start menu up, a popup over the dimmed program, and loads no world
+until it has three things:
 
 - **Client folder**: the benilla folder that holds `Data/` with the MPQs (e.g. `WoWServer/client`).
 - **Server folder**: the VMaNGOS folder with `mangosd` (`mangosd.exe`) and `mangosd.conf`, either
   directly in it or in `bin/` and `etc/` (e.g. `WoWServer/server`).
+- **The sandbox**: forge's copy of the world database and of the game's data (hard links,
+  kept in a `sandbox` folder beside forge, on its own). forge edits only the sandbox, never the
+  real server or client, so it doesn't run without one. **Build the sandbox** makes it (a
+  minute or so the first time); **Rebuild…** copies the real ones again and makes your changes
+  again on top. forge has to sit on the same drive as the client and server, outside their
+  folders.
 
-Paste a path or use **Browse…**. Each folder is checked as you go, and **Continue** saves them to
-`forge.toml` and reopens forge into the world. forge re-checks them every launch and shows the start
-screen again if one has moved. **Settings › Change folders…** brings it back on purpose.
+Paste a path or use **Browse…**. Everything is checked as you go; while something is missing
+**Continue** is greyed and a yellow line under it says why. Continue saves `forge.toml` and
+loads the world right there, behind the loading screen. (Only a client folder other than the one
+forge started with makes it start itself again, once: the game's files are opened as it boots.)
+The folders can be changed any time under **Settings › Folders**: Browse…, then **Apply**.
 
 ## Configuration: `forge.toml`
 
-Looked for in this order: `--config <path>`, the `FORGE_CONFIG` environment variable, beside the
-executable, the current folder, then this source folder. Folder paths may be relative to the file.
+Beside the executable; forge makes it, with the defaults, when there is none (`--config <path>`
+or the `FORGE_CONFIG` environment variable name another file). Folder paths may be relative to
+the file.
 
-- `[client] folder`, `[server] folder`: set by the start screen.
+- `[client] folder`, `[server] folder`: set by the start menu and Settings › Folders.
 - `[database]`: with `use_server_conf = true` (the default) forge connects with the server's own
   `mangosd.conf` settings (`WorldDatabase.Info` and `WowPatch`), so it always talks to the database
-  your server does, local or remote. Turn it off under **Database › Connection settings…** to enter
-  a connection by hand; those settings, password included, are saved in plain text in `forge.toml`.
+  your server does, local or remote. Turn it off under **Settings › Database** (or on the start
+  menu) to enter a connection by hand; those settings, password included, are saved in plain text in `forge.toml`.
 - `[viewer]`: start map and position, name-label distance, camera speed, and your saved locations.
 
 ## Controls
+
+All of them are listed in forge too: **Help ▾ › Controls…** (Settings › Keybinds).
 
 | Input | Action |
 |---|---|
@@ -69,18 +84,29 @@ executable, the current folder, then this source folder. Folder paths may be rel
 | Mouse wheel | Change fly speed |
 | Left click | Select the spawn under the cursor |
 | F | Frame the selected spawn |
-| Esc | Clear the selection |
+| Tab | Select the spawn nearest the middle of the view |
+| G / R / B | Move / turn (it faces the cursor) / snap the selected spawn to the ground |
+| N / Del | Add a spawn / delete the selected one |
+| M | Minimap |
+| Ctrl/⌘+F | Find spawn |
+| Ctrl/⌘+Z (+Shift) | Undo (redo) |
+| Esc | Put back a move, close what's open, clear the selection |
 
 ## What's in the window
 
-- **World panel** (left)
-  - Navigation: current map, zone, position, facing and ADT tile; *Copy .go xyz*; a map picker
-    with X/Y/Z go-to; a box that accepts a pasted `.go xyz x y z map`.
-  - Locations: capital cities and GM Island, plus your own saved spots (stored in `forge.toml`).
-  - Spawns: show or hide creatures, gameobjects and name labels; how far out models are drawn.
-  - Find spawn: search the current map by name, entry or GUID, nearest first; click to fly there.
-- **Inspector** (right): the selected spawn's template and spawn fields, with copy buttons.
-- **Status bar**: database connection, spawn counts, streaming progress, fly speed, frame rate.
+One bar at the top, the world under it, a status bar at the bottom:
+
+- **Edit ▾**: Undo, Redo, History….
+- **World ▾**: add / snap / delete a spawn; Find spawn, a box for a position (`x y z [map]`),
+  the cities and your saved places; what's shown (creatures, gameobjects, names).
+- **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays), Minimap,
+  Settings… (General, Keybinds, Folders, Database, Sandbox, Servers).
+- **Help ▾**: Controls… (every key, in Settings › Keybinds).
+- Then where the camera is (click for map, zone, position, facing and tile, each copyable),
+  **Publish**, **▶ Sandbox** and **▶ Live**.
+- The selected spawn's card (top centre) names it and opens its template in its editor.
+- **Status bar**: database, sandbox, servers, spawn counts, streaming progress, fly speed, frame
+  rate.
 
 ## Current limits
 
@@ -97,7 +123,7 @@ executable, the current folder, then this source folder. Folder paths may be rel
   an amber capsule for creatures, a teal cube for gameobjects.
 - Not drawn: looping emotes (`emote_state`), and weapon enchant glows, which 1.12 NPCs don't
   have.
-- Read-only: nothing is written to the database or to client files yet.
+- Every edit goes to the sandbox; the real server and client change only through Publish.
 - No TLS for MySQL yet. Before connecting to a server over the internet, add the `rustls-tls`
   feature to the `mysql` dependency and use an SSH tunnel or VPN.
 

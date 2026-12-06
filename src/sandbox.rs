@@ -15,14 +15,16 @@
 //!
 //! The real world database, client and server folders are only ever read.
 //!
-//! These functions run on the database thread; [`crate::db`] calls them.
+//! These functions run on the database thread ([`crate::db`] calls them), and on the start
+//! screen's own ([`crate::setup`]): forge doesn't open the editor without a sandbox.
 
 use std::path::{Path, PathBuf};
 
 use mysql::prelude::Queryable;
 use mysql::Conn;
 
-use crate::history::{assert_forge_db, q};
+use crate::config::DatabaseConfig;
+use crate::history::{assert_forge_db, q, History};
 
 /// The file that marks a folder as forge's sandbox; nothing is ever deleted from a folder without
 /// it.
@@ -110,8 +112,8 @@ pub fn check_root(setup: &SandboxSetup) -> Result<(), String> {
     for r in &real {
         if within(root, r) || within(r, root) {
             return Err(format!(
-                "The sandbox folder {} overlaps {}; pick a separate folder in forge.toml's \
-                 [sandbox] folder.",
+                "forge keeps its sandbox beside itself ({}), which overlaps {}. Move forge to \
+                 a folder outside the client and server.",
                 root.display(),
                 r.display()
             ));
@@ -123,8 +125,8 @@ pub fn check_root(setup: &SandboxSetup) -> Result<(), String> {
             .unwrap_or(false);
         if !empty {
             return Err(format!(
-                "{} already exists and isn't a forge sandbox; forge won't use it. Empty it, or \
-                 pick another folder in forge.toml's [sandbox] folder.",
+                "{} is there but isn't forge's sandbox, so forge won't touch it. Move or rename \
+                 it, and forge builds its own.",
                 root.display()
             ));
         }
@@ -223,9 +225,9 @@ fn link_error(from: &Path, root: &Path, e: std::io::Error) -> String {
     let other_drive = matches!(e.raw_os_error(), Some(18) | Some(17));
     if other_drive {
         format!(
-            "The sandbox folder ({}) is on a different drive from {}, so its files can't be \
-             hard-linked. Put [sandbox] folder on the same drive as the client and server \
-             (inside WoWServer is easiest).",
+            "forge keeps its sandbox beside itself ({}), on a different drive from {}, so \
+             its files can't be hard-linked. Move forge onto the same drive as the client and \
+             server.",
             root.display(),
             from.display()
         )
@@ -295,6 +297,81 @@ pub fn clone_db(
         total,
     });
     Ok(())
+}
+
+/// Log in as forge's own MySQL user (never the server's).
+pub fn login(cfg: &DatabaseConfig) -> Result<Conn, String> {
+    let opts = mysql::OptsBuilder::new()
+        .ip_or_hostname(Some(cfg.host.clone()))
+        .tcp_port(cfg.port)
+        .user(Some(cfg.user.clone()))
+        .pass(Some(cfg.password.clone()))
+        .tcp_connect_timeout(Some(std::time::Duration::from_secs(5)));
+    Conn::new(opts).map_err(|e| {
+        format!(
+            "can't log in as forge's MySQL user `{}` at {}:{}: {e}. forge needs its own user; \
+             see [sandbox] db_user in forge.toml.",
+            cfg.user, cfg.host, cfg.port
+        )
+    })
+}
+
+/// The history's tables, made if they aren't there.
+pub fn ensure_meta(conn: &mut Conn, cfg: &DatabaseConfig, setup: &SandboxSetup) -> Result<(), String> {
+    History::ensure_schema(conn, &setup.meta_db).map_err(|e| {
+        format!(
+            "forge's MySQL user `{}` can't use `{}`: {e}. It needs ALL PRIVILEGES on forge_%.",
+            cfg.user, setup.meta_db
+        )
+    })
+}
+
+/// Is the whole sandbox there (its database built, its folder in place)? `Ok` = when it was
+/// built; `Err` = what is missing, as a sentence for the start menu.
+pub fn check(cfg: &DatabaseConfig, setup: &SandboxSetup) -> Result<String, String> {
+    check_root(setup)?;
+    let mut conn = login(cfg).map_err(|e| format!("The database isn't reachable: {e}"))?;
+    ensure_meta(&mut conn, cfg, setup)?;
+    match built_at(&mut conn, &setup.meta_db, &setup.world_db)? {
+        None => Err("The sandbox hasn't been built yet.".into()),
+        Some(_) if !folder_ready(setup) => Err("The sandbox's files aren't there or aren't complete: build it again.".into()),
+        Some(built) => Ok(built),
+    }
+}
+
+/// How many entries the sandbox's history holds (0 when it can't be read): the start menu
+/// offers Start over only when there is something to forget.
+pub fn history_size(conn: &mut Conn, setup: &SandboxSetup) -> u64 {
+    conn.query_first(format!("SELECT COUNT(*) FROM {}.`change_entry`", q(&setup.meta_db)))
+        .ok()
+        .flatten()
+        .unwrap_or(0)
+}
+
+/// Build the sandbox, or rebuild it from the real data: clone `source` into the sandbox's
+/// world database, mirror the folders, then make the history's changes again on top. Gives
+/// the history, how many changes were made again, and those skipped (the real data changed
+/// under them). `fresh` = start over: the history is cleared first, so nothing is made again
+/// and the sandbox is the real server and client as they are.
+pub fn build(
+    conn: &mut Conn,
+    source: &str,
+    setup: &SandboxSetup,
+    fresh: bool,
+    mut progress: impl FnMut(Progress),
+) -> Result<(History, usize, Vec<String>), String> {
+    check_root(setup)?;
+    mark_building(conn, &setup.meta_db, source, &setup.world_db)?;
+    clone_db(conn, source, &setup.world_db, &mut progress)?;
+    build_folder(setup, &mut progress)?;
+    let mut h = History::new(&setup.meta_db, &setup.world_db, &setup.root).map_err(|e| e.to_string())?;
+    if fresh {
+        // After the copy, so a build that failed before here has lost nothing.
+        h.forget(conn).map_err(|e| format!("clearing the history: {e}"))?;
+    }
+    let (made, skipped) = h.replay(conn).map_err(|e| format!("replaying the history: {e}"))?;
+    mark_built(conn, &setup.meta_db, source, &setup.world_db)?;
+    Ok((h, made, skipped))
 }
 
 /// The sandbox's record in the history database.

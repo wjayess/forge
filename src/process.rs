@@ -169,10 +169,10 @@ impl Process {
         last_error(log.iter())
     }
 
-    /// The last `n` console lines.
+    /// The last `n` console lines, as plain text (the servers colour theirs).
     pub fn tail(&self, n: usize) -> Vec<String> {
         let log = self.log.lock().unwrap_or_else(|p| p.into_inner());
-        log.iter().rev().take(n).rev().cloned().collect()
+        log.iter().rev().take(n).rev().map(|l| plain(l)).collect()
     }
 }
 
@@ -184,6 +184,12 @@ pub fn last_error<'a>(lines: impl DoubleEndedIterator<Item = &'a String>) -> Opt
         let rest = rest.trim();
         (!rest.is_empty()).then(|| rest.to_string())
     })
+}
+
+/// `line` as it reads: no colour codes, and no other control characters (a page draws each
+/// as a box).
+fn plain(line: &str) -> String {
+    strip_ansi(line).chars().filter(|c| !c.is_control() || *c == '\t').collect()
 }
 
 /// `line` without ANSI escape sequences (ESC [ … letter).
@@ -404,6 +410,12 @@ mod tests {
         std::fs::write(&exe, format!("#!/bin/sh\n{body}")).unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         exe
+    }
+
+    #[test]
+    fn console_lines_come_out_plain() {
+        assert_eq!(plain("\u{1b}[1;31mERROR:\u{1b}[0m no realm\r"), "ERROR: no realm");
+        assert_eq!(plain("a\tb\u{7}"), "a\tb");
     }
 
     fn wait_ready(p: &Process) -> bool {

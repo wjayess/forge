@@ -483,9 +483,11 @@ mod db_tests {
         let root = crate::store::tests::temp_dir("move");
         let mut h = History::new(meta, world, &root).unwrap();
 
+        // Moved without turning (facing 1 as before), so the path only shifts; a turn's effect
+        // on it is `waypoints_turn_about_the_old_spot_then_move`'s.
         let to = Placement {
             pos: [103.0, 196.0, 12.0],
-            orientation: 2.0,
+            orientation: 1.0,
             rotation: None,
         };
         let items = move_spawn(&mut conn, world, SpawnKind::Creature, 7, &to, true).unwrap();
@@ -495,7 +497,7 @@ mod db_tests {
         let w = q(world);
         assert_eq!(
             num(&mut conn, &format!("SELECT * FROM {w}.`creature` WHERE `guid` = 7")),
-            vec![7.0, 103.0, 196.0, 12.0, 2.0]
+            vec![7.0, 103.0, 196.0, 12.0, 1.0]
         );
         assert_eq!(
             num(

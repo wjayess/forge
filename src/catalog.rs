@@ -19,11 +19,10 @@ impl Plugin for CatalogPlugin {
     }
 }
 
-/// Ids and names, by id, with lowercase names for search.
+/// Ids and names, by id (the page does the searching).
 #[derive(Clone, Debug, Default)]
 pub struct Lookup {
     list: Vec<(u32, String)>,
-    lower: Vec<String>,
     at: HashMap<u32, usize>,
 }
 
@@ -31,41 +30,16 @@ impl Lookup {
     pub fn new(mut list: Vec<(u32, String)>) -> Self {
         list.sort_by_key(|(id, _)| *id);
         list.dedup_by_key(|(id, _)| *id);
-        let lower = list.iter().map(|(_, n)| n.to_lowercase()).collect();
         let at = list.iter().enumerate().map(|(i, (id, _))| (*id, i)).collect();
-        Self { list, lower, at }
+        Self { list, at }
     }
 
     pub fn name(&self, id: u32) -> Option<&str> {
         self.at.get(&id).map(|&i| self.list[i].1.as_str())
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
-    }
-
     pub fn all(&self) -> &[(u32, String)] {
         &self.list
-    }
-
-    /// Up to `limit` matches: the exact id first, then names containing the text.
-    pub fn search(&self, text: &str, limit: usize) -> Vec<(u32, &str)> {
-        let t = text.trim().to_lowercase();
-        let mut out: Vec<(u32, &str)> = Vec::new();
-        if let Ok(id) = t.parse::<u32>() {
-            if let Some(n) = self.name(id) {
-                out.push((id, n));
-            }
-        }
-        for (i, (id, n)) in self.list.iter().enumerate() {
-            if out.len() >= limit {
-                break;
-            }
-            if (t.is_empty() || self.lower[i].contains(&t)) && !out.iter().any(|(o, _)| o == id) {
-                out.push((*id, n.as_str()));
-            }
-        }
-        out
     }
 }
 
@@ -227,18 +201,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn search_puts_the_exact_id_first() {
-        let l = Lookup::new(vec![
-            (5, "Hogger".into()),
-            (448, "Hogger's Claw".into()),
-            (12, "Kobold".into()),
-        ]);
+    fn a_lookup_names_by_id() {
+        let l = Lookup::new(vec![(448, "Hogger's Claw".into()), (5, "Hogger".into()), (5, "again".into())]);
         assert_eq!(l.name(448), Some("Hogger's Claw"));
-        let r = l.search("448", 10);
-        assert_eq!(r[0].0, 448);
-        let r = l.search("hog", 10);
-        assert_eq!(r.iter().map(|x| x.0).collect::<Vec<_>>(), vec![5, 448]);
-        assert_eq!(l.search("", 2).len(), 2);
+        assert_eq!(l.all().iter().map(|x| x.0).collect::<Vec<_>>(), vec![5, 448]);
     }
 
     #[test]

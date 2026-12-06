@@ -226,6 +226,15 @@ fn count_sql(kind: &ListKind) -> String {
     }
 }
 
+/// Whose list it is: the kind of record whose editor it is edited in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Owner {
+    #[default]
+    Creature,
+    Object,
+    Item,
+}
+
 /// Every kind.
 pub static KINDS: [&ListKind; 15] = [
     &LOOT,
@@ -307,8 +316,7 @@ pub enum User {
 
 impl User {
     /// Whether it is this creature, object or item.
-    pub fn is(&self, owner: crate::list_editor::Owner, entry: u32) -> bool {
-        use crate::list_editor::Owner;
+    pub fn is(&self, owner: Owner, entry: u32) -> bool {
         match (self, owner) {
             (User::Creature(e, _), Owner::Creature)
             | (User::Object(e, _), Owner::Object)
@@ -1155,7 +1163,7 @@ pub struct AttachedSave {
     pub row: usize,
     /// The owner's column naming it (`loot_id`, a chest's `data1`).
     pub column: &'static str,
-    pub owner: crate::list_editor::Owner,
+    pub owner: Owner,
     pub entry: u32,
     /// A list opened inside another (a menu an option opens, a shared drop list a loot row
     /// rolls): that list's (kind key, id). Its own copy is pointed at from there, not from the
@@ -1166,6 +1174,17 @@ pub struct AttachedSave {
 /// The column an own list "by entry" is named by (an item's contents: `item_loot_template`
 /// rows under the item's own entry). Nothing points at it, so Save never repoints it.
 pub const BY_ENTRY: &str = "entry";
+
+/// Every kind of list a creature has, with the `creature_template` column naming it
+/// ([`BY_ENTRY`] = its own rows under its entry: vendor items, trainer spells, AI events).
+pub fn creature_columns() -> Vec<(&'static str, &'static str)> {
+    let mut out: Vec<_> = KINDS.iter().filter_map(|k| Some((k.key, k.column?))).collect();
+    out.push((GOSSIP.key, "gossip_menu_id"));
+    for own in [&VENDOR, &TRAINER, &AI_EVENTS] {
+        out.push((own.key, BY_ENTRY));
+    }
+    out
+}
 
 /// The items that save the lists edited in place, pointing the owner's row (in `after`, table
 /// `template`) at what they became: an own copy gets the next free id (the owner's entry when
@@ -1349,53 +1368,12 @@ pub fn save_promotes(
     Ok(items)
 }
 
-/// Why a list can't be saved yet: a row with nothing picked, or the same key twice.
-pub fn blocker(kind: &ListKind, rows: &[crate::history::Row]) -> Option<String> {
-    let i = |r: &crate::history::Row, c: &str| record::int(r, c);
-    let (key, unique): (&str, &[&str]) = match kind.layout {
-        Layout::Loot => ("item", &["item", "groupid", "patch_min", "patch_max"]),
-        Layout::Vendor => ("item", &["item"]),
-        Layout::Trainer => ("spell", &["spell", "build_max"]),
-        Layout::Equipment => ("item1", &["item1", "item2", "item3"]),
-        // The list editor checks these itself.
-        Layout::Gossip | Layout::Spells | Layout::AiEvents => return None,
-    };
-    for r in rows {
-        let empty = match kind.layout {
-            Layout::Loot => i(r, "item") == 0 && i(r, "mincountOrRef") >= 0,
-            Layout::Equipment => (1..=3).all(|n| i(r, &format!("item{n}")) == 0),
-            _ => i(r, key) == 0,
-        };
-        if empty {
-            return Some(format!(
-                "Pick the {} in the empty row",
-                if kind.layout == Layout::Trainer { "spell" } else { "item" }
-            ));
-        }
-    }
-    let mut seen = std::collections::HashSet::new();
-    for r in rows {
-        let k: Vec<i64> = unique.iter().map(|c| i(r, c)).collect();
-        if !seen.insert(k) {
-            return Some(match kind.layout {
-                Layout::Loot => "The same item is in one group twice".into(),
-                Layout::Equipment => "The same weapons are in the set twice".into(),
-                Layout::Trainer => "The same spell is in the list twice".into(),
-                Layout::Vendor => "The same item is in the list twice".into(),
-                Layout::Gossip | Layout::Spells | Layout::AiEvents => String::new(),
-            });
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod db_tests {
     use super::*;
 
     #[test]
     fn a_user_is_its_owner_only() {
-        use crate::list_editor::Owner;
         let chest = User::Object(2843, "Battered Chest".into());
         assert!(chest.is(Owner::Object, 2843));
         assert!(!chest.is(Owner::Creature, 2843), "a creature with the same entry is another");
@@ -1499,7 +1477,6 @@ mod db_tests {
         let mut row = after.new_row(LOOT.table, &[("entry", 448), ("item", 7)]).unwrap();
         record::set_float(&mut row, "ChanceOrQuestChance", -25.0);
         after.rows_mut(LOOT.table).push(row);
-        assert!(blocker(&LOOT, after.rows(LOOT.table)).is_none());
         let items = save_items(&mut h, &mut c, &loot, &after).unwrap();
         assert_eq!(items.len(), 1);
         h.record(&mut c, "Edit loot table 448", None, &items).unwrap();
@@ -1651,9 +1628,8 @@ mod db_tests {
         assert_eq!(id, 3);
         let fresh = load(&mut c, &world, &real, 10, &GOSSIP, id).unwrap();
         let mut after = fresh.record.clone();
-        let mut alloc = crate::list_gossip::Alloc::from(fresh.gossip.as_deref().unwrap());
-        crate::list_gossip::seed(&mut after, id, &mut alloc);
-        assert!(crate::list_gossip::blocker(&after).is_none());
+        let mut alloc = crate::list_gossip::seed::Alloc::from(fresh.gossip.as_deref().unwrap());
+        crate::list_gossip::seed::seed(&mut after, id, &mut alloc);
         let items = save_items(&mut h, &mut c, &fresh, &after).unwrap();
         assert_eq!(items.len(), 4, "{items:?}");
         h.record(&mut c, "Add gossip menu 3", None, &items).unwrap();
@@ -1751,15 +1727,10 @@ mod db_tests {
         assert_eq!(index(&mut c, &world, 10, &SPELLS).unwrap().iter().find(|x| x.id == 4480).map_or(0, |x| x.rows), 2);
         let idx = index(&mut c, &world, 10, &SPELLS).unwrap();
         assert_eq!((idx[0].id, idx[0].rows), (4480, 2));
-        assert!(crate::list_spells::blocker(&l.record).is_none());
 
-        // A repeat timer backwards blocks; then the second spell's chance changes.
+        // The second spell's chance changes.
         let mut after = l.record.clone();
-        record::set_int(&mut after.rows_mut(SPELLS.table)[0], "delayRepeatMin_2", 20);
-        assert!(crate::list_spells::blocker(&after).is_some());
-        let row = &mut after.rows_mut(SPELLS.table)[0];
-        record::set_int(row, "delayRepeatMin_2", 10);
-        record::set_int(row, "probability_2", 50);
+        record::set_int(&mut after.rows_mut(SPELLS.table)[0], "probability_2", 50);
         let items = save_items(&mut h, &mut c, &l, &after).unwrap();
         assert_eq!(items.len(), 1);
         h.record(&mut c, "Edit spell list 4480", None, &items).unwrap();
@@ -1867,18 +1838,14 @@ mod db_tests {
         assert_eq!(index(&mut c, &world, 10, &AI_EVENTS).unwrap().iter().find(|x| x.id == 448).map_or(0, |x| x.rows), 2);
         let idx = index(&mut c, &world, 10, &AI_EVENTS).unwrap();
         assert_eq!((idx[0].id, idx[0].rows), (448, 2));
-        assert!(crate::list_ai::blocker(&l.record).is_none());
 
-        // A new event: blocked until it has a script.
+        // A new event.
         let mut after = l.record.clone();
         let mut row = after
             .new_row(AI_EVENTS.table, &[("id", 44804), ("creature_id", 448), ("event_type", 6)])
             .unwrap();
-        after.rows_mut(AI_EVENTS.table).push(row.clone());
-        assert!(crate::list_ai::blocker(&after).is_some());
         record::set_int(&mut row, "action1_script", 44801);
-        *after.rows_mut(AI_EVENTS.table).last_mut().unwrap() = row;
-        assert!(crate::list_ai::blocker(&after).is_none());
+        after.rows_mut(AI_EVENTS.table).push(row);
         let items = save_items(&mut h, &mut c, &l, &after).unwrap();
         assert_eq!(items.len(), 1);
         h.record(&mut c, "Edit AI events of Hogger (448)", None, &items).unwrap();

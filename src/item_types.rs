@@ -2,7 +2,6 @@
 //! classes and subclasses, equip slots, quality colours, binding, stats, spell triggers, flags
 //! and the smaller lists, for the item editor ([`crate::item_editor`]).
 
-use bevy_egui::egui;
 
 /// `class` → name, and its subclasses (`subclass` → name).
 pub const CLASSES: &[(i64, &str, &[(i64, &str)])] = &[
@@ -103,19 +102,6 @@ pub fn class_name(c: i64) -> String {
         .map_or_else(|| format!("class {c}"), |x| x.1.to_string())
 }
 
-pub fn subclasses(c: i64) -> &'static [(i64, &'static str)] {
-    CLASSES.iter().find(|x| x.0 == c).map_or(&[], |x| x.2)
-}
-
-/// "Weapon › Dagger".
-pub fn kind_name(c: i64, s: i64) -> String {
-    match subclasses(c).iter().find(|x| x.0 == s) {
-        Some((_, n)) if subclasses(c).len() > 1 => format!("{} › {n}", class_name(c)),
-        Some(_) => class_name(c),
-        None => format!("{} › subclass {s}", class_name(c)),
-    }
-}
-
 /// `inventory_type`: where it's worn or held.
 pub const SLOTS: &[(i64, &str)] = &[
     (0, "Not equipped"),
@@ -149,13 +135,6 @@ pub const SLOTS: &[(i64, &str)] = &[
     (27, "Quiver"),
 ];
 
-pub fn slot_name(t: i64) -> String {
-    SLOTS
-        .iter()
-        .find(|x| x.0 == t)
-        .map_or_else(|| format!("slot {t}"), |x| x.1.to_string())
-}
-
 /// `quality`: name and the client's colour (`ItemQualityColors`).
 pub const QUALITIES: &[(i64, &str, [u8; 3])] = &[
     (0, "Poor", [0x9d, 0x9d, 0x9d]),
@@ -166,11 +145,6 @@ pub const QUALITIES: &[(i64, &str, [u8; 3])] = &[
     (5, "Legendary", [0xff, 0x80, 0x00]),
     (6, "Artifact", [0xe6, 0xcc, 0x80]),
 ];
-
-pub fn quality_color(q: i64) -> egui::Color32 {
-    let c = QUALITIES.iter().find(|x| x.0 == q).map_or([0xff; 3], |x| x.2);
-    egui::Color32::from_rgb(c[0], c[1], c[2])
-}
 
 /// `bonding`.
 pub const BONDING: &[(i64, &str)] = &[
@@ -340,40 +314,6 @@ pub const HONOR_RANKS: &[(i64, &str)] = &[
     (18, "Grand Marshal / High Warlord"),
 ];
 
-/// `allowable_race` bits.
-pub const RACE_BITS: &[(&str, i64, &str)] = &[
-    ("allowable_race", 1, "Human"),
-    ("allowable_race", 4, "Dwarf"),
-    ("allowable_race", 8, "Night Elf"),
-    ("allowable_race", 64, "Gnome"),
-    ("allowable_race", 2, "Orc"),
-    ("allowable_race", 16, "Undead"),
-    ("allowable_race", 32, "Tauren"),
-    ("allowable_race", 128, "Troll"),
-];
-pub const ALL_RACES: i64 = 255;
-pub const ALLIANCE: i64 = 1 | 4 | 8 | 64;
-pub const HORDE: i64 = 2 | 16 | 32 | 128;
-
-/// `allowable_class` bits.
-pub const CLASS_BITS: &[(&str, i64, &str)] = &[
-    ("allowable_class", 1, "Warrior"),
-    ("allowable_class", 2, "Paladin"),
-    ("allowable_class", 4, "Hunter"),
-    ("allowable_class", 8, "Rogue"),
-    ("allowable_class", 16, "Priest"),
-    ("allowable_class", 64, "Shaman"),
-    ("allowable_class", 128, "Mage"),
-    ("allowable_class", 256, "Warlock"),
-    ("allowable_class", 1024, "Druid"),
-];
-pub const ALL_CLASSES: i64 = 1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 1024;
-
-/// Whether a race or class mask lets everyone use it (−1, 0, or every bit).
-pub fn everyone(v: i64, all: i64) -> bool {
-    v <= 0 || v & all == all
-}
-
 /// Damage per second of a weapon's damage ranges (`dmg_min/max1..5`) at `delay` ms.
 pub fn dps(ranges: &[(f64, f64)], delay_ms: i64) -> Option<f64> {
     if delay_ms <= 0 {
@@ -388,13 +328,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_and_dps() {
-        assert_eq!(kind_name(2, 15), "Weapon › Dagger");
-        assert_eq!(kind_name(12, 0), "Quest");
-        assert_eq!(slot_name(17), "Two-hand");
-        assert!(everyone(-1, ALL_CLASSES));
-        assert!(everyone(32767, ALL_CLASSES));
-        assert!(!everyone(8, ALL_CLASSES));
+    fn dps_of_the_ranges() {
         // 2–4 and 1–3 every 2 s: (3 + 2) / 2 = 2.5 per second.
         assert_eq!(dps(&[(2.0, 4.0), (1.0, 3.0)], 2000), Some(2.5));
         assert_eq!(dps(&[(0.0, 0.0)], 2000), None);

@@ -16,10 +16,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_egui::egui;
 
-use crate::copy::copy_icon;
-use crate::db::Db;
 use crate::play::{Play, PlayState};
 use crate::process::{port_in_use, Process, StopBy, LOG_LINES};
 use crate::realmd::{LoginState, Realmd};
@@ -314,179 +311,27 @@ fn stop_on_exit(mut exits: MessageReader<AppExit>, mut live: ResMut<Live>) {
 // ---------------------------------------------------------------------------------------------
 // The interface.
 
-/// The ▶ Live button, at the far right of the menu bar.
-pub fn button(ui: &mut egui::Ui, live: &mut Live, play: &Play, realmd: &mut Realmd, db: &mut Db) {
-    match &live.state {
-        PlayState::Waiting => {
-            ui.add_enabled(false, egui::Button::new("Starting servers…"));
-            ui.spinner();
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
-        }
-        PlayState::Running => {
-            ui.add_enabled(false, egui::Button::new("▶ Live"))
-                .on_disabled_hover_text("benilla is running on the real server");
-            ui.ctx().request_repaint_after(Duration::from_millis(500));
-        }
-        PlayState::Idle | PlayState::Failed(_) => {
-            let b = ui.button("▶ Live");
-            // How many changes the real server doesn't have yet (asked once per hover).
-            let hovering = b.hovered();
-            let asked = ui.ctx().data_mut(|d| {
-                let was = d.get_temp::<bool>(egui::Id::new("forge_live_hover")).unwrap_or(false);
-                d.insert_temp(egui::Id::new("forge_live_hover"), hovering);
-                was
-            });
-            if hovering && !asked && db.sandbox_ready() {
-                db.check_publish();
-            }
-            let unpublished = if !db.sandbox_ready() {
-                String::new()
-            } else {
-                match &db.pending {
-                    Some(Ok(p)) if p.records.is_empty() => "\nEvery change is published.".into(),
-                    Some(Ok(p)) => format!(
-                        "\n{} change(s) not published yet (Edit › Publish…).",
-                        p.records.len()
-                    ),
-                    Some(Err(_)) => String::new(),
-                    None => "\nChecking for unpublished changes…".into(),
-                }
-            };
-            let mut hover = String::from(
-                "Play on the real server in benilla: your real client data and profile.\n\
-                 Starts the login server and the real mangosd if they're off.",
-            );
-            if let PlayState::Failed(e) = &live.state {
-                hover = format!("Last try: {e}\n\n{hover}");
-            }
-            let b = b.on_hover_text(hover + &unpublished);
-            if b.clicked() {
-                live.press(play, realmd);
-            }
-            if let PlayState::Failed(e) = &live.state {
-                ui.colored_label(egui::Color32::from_rgb(240, 110, 110), "⚠")
-                    .on_hover_text(e);
-            }
-        }
-    }
-}
-
-fn world_text(state: &WorldState) -> (String, egui::Color32) {
-    let green = egui::Color32::from_rgb(120, 220, 120);
+/// The real server's state in words, and the tone to say it in.
+pub(crate) fn world_text(state: &WorldState) -> (String, &'static str) {
     match state {
-        WorldState::Stopped => ("Stopped".into(), egui::Color32::GRAY),
-        WorldState::Starting => ("Starting (loading the world)…".into(), egui::Color32::YELLOW),
-        WorldState::Running => ("Running".into(), green),
-        WorldState::External => ("Running (started outside forge)".into(), green),
-        WorldState::Stopping => ("Stopping (saving players)…".into(), egui::Color32::YELLOW),
-        WorldState::Crashed(e) => (
-            format!("Stopped: {e}"),
-            egui::Color32::from_rgb(240, 110, 110),
-        ),
+        WorldState::Stopped => ("Stopped".into(), "weak"),
+        WorldState::Starting => ("Starting (loading the world)…".into(), "warn"),
+        WorldState::Running => ("Running".into(), "ok"),
+        WorldState::External => ("Running (started outside forge)".into(), "ok"),
+        WorldState::Stopping => ("Stopping (saving players)…".into(), "warn"),
+        WorldState::Crashed(e) => (format!("Stopped: {e}"), "bad"),
     }
 }
 
-fn log_box(ui: &mut egui::Ui, salt: &str, lines: Vec<String>) {
-    if lines.is_empty() {
-        return;
-    }
-    crate::fields::scroll()
-        .id_salt(salt)
-        .stick_to_bottom(true)
-        .max_height(140.0)
-        .auto_shrink([false, true])
-        .show(ui, |ui| {
-            for line in lines {
-                ui.monospace(line);
-            }
-        });
-}
-
-/// The Servers window's "Game" line for ▶ Live.
-pub fn game_section(ui: &mut egui::Ui, live: &Live) {
-    let (text, color) = match &live.state {
-        PlayState::Idle => ("Not running".to_string(), egui::Color32::GRAY),
-        PlayState::Waiting => ("Waiting for the servers…".to_string(), egui::Color32::YELLOW),
-        PlayState::Running => (
-            "Running on the real server".to_string(),
-            egui::Color32::from_rgb(120, 220, 120),
-        ),
-        PlayState::Failed(e) => (e.clone(), egui::Color32::from_rgb(240, 110, 110)),
-    };
-    ui.horizontal(|ui| {
-        ui.label("▶ Live");
-        ui.colored_label(color, text);
-    });
-    log_box(ui, "live_game_log", live.game_log(LOG_LINES));
-}
-
-/// The Servers window's real server section.
-pub fn server_section(ui: &mut egui::Ui, live: &mut Live) {
-    ui.label(
-        "Your real mangosd, with its own conf, run from its own folder. ▶ Live starts it if it's \
-         off; forge stops the one it started when forge closes.",
-    );
-    ui.add_space(4.0);
-    let (text, color) = world_text(&live.world);
-    ui.horizontal(|ui| {
-        ui.label("Status");
-        ui.colored_label(color, text);
-        ui.label(egui::RichText::new(format!("port {}", live.port)).weak());
-    });
-    ui.horizontal(|ui| {
-        let can_start = matches!(live.world, WorldState::Stopped | WorldState::Crashed(_));
-        if ui
-            .add_enabled(can_start, egui::Button::new("Start"))
-            .on_disabled_hover_text("Already running")
-            .clicked()
-        {
-            live.start_world();
-        }
-        let ours = matches!(live.world, WorldState::Starting | WorldState::Running);
-        if ui
-            .add_enabled(ours, egui::Button::new("Stop"))
-            .on_disabled_hover_text(if live.world == WorldState::External {
-                "Started outside forge: stop it where it was started"
-            } else {
-                "Not running"
-            })
-            .clicked()
-        {
-            live.stop_world();
-        }
-    });
-    for (label, p) in [("Program", &live.mangosd), ("Conf", &live.conf)] {
-        ui.horizontal(|ui| {
-            ui.label(label);
-            let text = p.display().to_string();
-            ui.monospace(&text);
-            copy_icon(ui, ("live-path", label), text);
-        });
-    }
-    if matches!(live.world, WorldState::Starting | WorldState::Stopping) {
-        ui.ctx().request_repaint_after(Duration::from_millis(250));
-    }
-    if live.world != WorldState::External {
-        log_box(ui, "live_server_log", live.server_log(LOG_LINES));
-    }
-}
-
-/// The status bar's piece.
-pub fn status(ui: &mut egui::Ui, live: &Live) {
-    let (text, color) = match &live.world {
-        WorldState::Stopped => return,
-        WorldState::Starting => ("Real server starting…", egui::Color32::YELLOW),
-        WorldState::Running | WorldState::External => {
-            ("Real server up", egui::Color32::from_rgb(120, 220, 120))
-        }
-        WorldState::Stopping => ("Real server stopping…", egui::Color32::YELLOW),
-        WorldState::Crashed(_) => (
-            "Real server stopped unexpectedly",
-            egui::Color32::from_rgb(240, 110, 110),
-        ),
-    };
-    ui.separator();
-    ui.colored_label(color, text);
+/// The status bar's piece: its text and tone, when there is something to say.
+pub fn status(live: &Live) -> Option<(&'static str, &'static str)> {
+    Some(match &live.world {
+        WorldState::Stopped => return None,
+        WorldState::Starting => ("Real server starting…", "warn"),
+        WorldState::Running | WorldState::External => ("Real server up", "ok"),
+        WorldState::Stopping => ("Real server stopping…", "warn"),
+        WorldState::Crashed(_) => ("Real server stopped unexpectedly", "bad"),
+    })
 }
 
 #[cfg(test)]

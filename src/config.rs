@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 /// The file name forge looks for.
 pub const FILE_NAME: &str = "forge.toml";
+/// The sandbox's folder, beside forge.toml ([`ForgeConfig::sandbox_dir`]).
+pub const SANDBOX_FOLDER: &str = "sandbox";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -46,6 +48,8 @@ pub struct DatabaseConfig {
     /// The content patch, as mangosd.conf's `WowPatch` (10 = 1.12): templates and spawns are
     /// filtered to it, as the server filters them.
     pub patch: u32,
+    /// No longer read: forge always connects (it doesn't open without its sandbox). Kept so
+    /// older forge.toml files still load.
     pub auto_connect: bool,
 }
 
@@ -116,9 +120,6 @@ impl Default for ViewerConfig {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SandboxConfig {
-    /// Where the hard-linked client and server data and the history's file store live; relative
-    /// to this file. It must be on the same drive as the client and server folders.
-    pub folder: String,
     /// The cloned world database forge reads and edits. Must start with `forge_`.
     pub world_db: String,
     /// The history database. Must start with `forge_`.
@@ -137,7 +138,6 @@ pub struct SandboxConfig {
 impl Default for SandboxConfig {
     fn default() -> Self {
         Self {
-            folder: "../forge-sandbox".into(),
             world_db: "forge_world".into(),
             meta_db: "forge_meta".into(),
             db_user: "forge".into(),
@@ -210,7 +210,7 @@ pub struct Config {
 #[derive(Resource, Clone, Debug)]
 pub struct ForgeConfig {
     pub config: Config,
-    /// The file it was read from, or where saving will write it when none was found.
+    /// The file it is read from and saved to: beside the executable unless told otherwise.
     pub path: PathBuf,
     /// A parse error to show, if the file existed but was malformed.
     pub error: Option<String>,
@@ -276,7 +276,6 @@ impl ForgeConfig {
         out
     }
 
-    /// The sandbox folder, absolute (it may not exist yet).
     /// Publish's SQL folder, absolute (it needn't exist yet).
     pub fn publish_sql_dir(&self) -> PathBuf {
         let folder = self.config.publish.sql_folder.trim();
@@ -293,19 +292,10 @@ impl ForgeConfig {
         normalize(&p)
     }
 
+    /// The sandbox folder: always `sandbox` beside forge.toml (so beside forge itself; it may
+    /// not exist yet). Nobody picks it: where it is never matters (Jacob's rule).
     pub fn sandbox_dir(&self) -> PathBuf {
-        let folder = self.config.sandbox.folder.trim();
-        let p = PathBuf::from(if folder.is_empty() {
-            "../forge-sandbox"
-        } else {
-            folder
-        });
-        let p = if p.is_absolute() {
-            p
-        } else {
-            self.base_dir().join(p)
-        };
-        normalize(&p)
+        normalize(&self.base_dir().join(SANDBOX_FOLDER))
     }
 
     /// The server's data folder (maps, vmaps, mmaps, dbc): mangosd.conf's `DataDir`, which mangosd
@@ -391,99 +381,65 @@ fn relative_to(target: &Path, base: &Path) -> Option<PathBuf> {
 pub struct Args {
     /// `--config <path>`.
     pub config: Option<PathBuf>,
-    /// `--setup`: show the start screen even when the folders are valid (Settings › Change
-    /// folders… relaunches with it).
-    pub setup: bool,
 }
 
 pub fn args() -> Args {
-    let mut out = Args {
-        config: None,
-        setup: false,
-    };
+    let mut out = Args { config: None };
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
         if a == "--config" {
             out.config = it.next().map(PathBuf::from);
         } else if let Some(p) = a.strip_prefix("--config=") {
             out.config = Some(PathBuf::from(p));
-        } else if a == "--setup" {
-            out.setup = true;
         }
     }
     out
 }
 
-/// Every place forge looks for its config, in order.
-fn candidates(args: &Args) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    if let Some(p) = &args.config {
-        out.push(p.clone());
-    }
-    if let Some(p) = std::env::var_os("FORGE_CONFIG") {
-        out.push(PathBuf::from(p));
-    }
-    if let Some(dir) = exe_dir() {
-        out.push(dir.join(FILE_NAME));
-    }
-    if let Ok(dir) = std::env::current_dir() {
-        out.push(dir.join(FILE_NAME));
-    }
-    out.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(FILE_NAME));
-    out
-}
-
-fn exe_dir() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(Path::to_path_buf))
-}
-
-/// Load the first config that exists. With none, defaults that will be saved beside the
-/// executable (or to `--config`'s path) once setup finishes.
-pub fn load(args: &Args) -> ForgeConfig {
-    let cands = candidates(args);
-    for path in &cands {
-        if !path.is_file() {
-            continue;
-        }
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
-        return match std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|t| toml::from_str::<Config>(&t).map_err(|e| e.to_string()))
-        {
-            Ok(config) => ForgeConfig {
-                config,
-                path,
-                error: None,
-                server_conf: None,
-            },
-            Err(e) => {
-                eprintln!(
-                    "forge: {} is not valid ({e}); using defaults",
-                    path.display()
-                );
-                ForgeConfig {
-                    config: Config::default(),
-                    path,
-                    error: Some(e),
-                    server_conf: None,
-                }
-            }
-        };
-    }
-    let path = args
-        .config
+/// Where forge's config is: beside the executable, so forge can be copied anywhere and run
+/// (`--config` or `$FORGE_CONFIG` name another file).
+fn config_path(args: &Args) -> PathBuf {
+    let beside = || std::env::current_exe().ok().map(|exe| exe.with_file_name(FILE_NAME));
+    args.config
         .clone()
-        .or_else(|| exe_dir().map(|d| d.join(FILE_NAME)))
-        .unwrap_or_else(|| PathBuf::from(FILE_NAME));
-    eprintln!("forge: no {FILE_NAME} found (looked in {cands:?}); starting setup");
-    ForgeConfig {
+        .or_else(|| std::env::var_os("FORGE_CONFIG").map(PathBuf::from))
+        .or_else(beside)
+        .unwrap_or_else(|| PathBuf::from(FILE_NAME))
+}
+
+/// forge's config, made with the defaults when there is none yet.
+pub fn load(args: &Args) -> ForgeConfig {
+    load_at(config_path(args))
+}
+
+fn load_at(path: PathBuf) -> ForgeConfig {
+    let mut cfg = ForgeConfig {
         config: Config::default(),
         path,
         error: None,
         server_conf: None,
+    };
+    if cfg.path.is_file() {
+        match std::fs::read_to_string(&cfg.path)
+            .map_err(|e| e.to_string())
+            .and_then(|t| toml::from_str::<Config>(&t).map_err(|e| e.to_string()))
+        {
+            Ok(config) => cfg.config = config,
+            Err(e) => {
+                eprintln!("forge: {} is not valid ({e}); using defaults", cfg.path.display());
+                cfg.error = Some(e);
+            }
+        }
+    } else {
+        match cfg.save() {
+            Ok(()) => eprintln!("forge: made {}", cfg.path.display()),
+            Err(e) => eprintln!("forge: couldn't make its config ({e})"),
+        }
     }
+    if let Ok(path) = std::fs::canonicalize(&cfg.path) {
+        cfg.path = path;
+    }
+    cfg
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -569,5 +525,29 @@ impl DatabaseConfig {
             patch: conf.patch.unwrap_or(self.patch),
             ..self.clone()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_config_is_made_where_it_is_looked_for() {
+        let dir = std::env::temp_dir().join(format!("forge-config-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE_NAME);
+
+        let made = load_at(path.clone());
+        assert!(path.is_file() && made.error.is_none());
+        assert_eq!(made.config.client.folder, Config::default().client.folder);
+
+        // What is in the file is used from then on.
+        let mut edited = made;
+        edited.config.viewer.start_map = 1;
+        edited.save().unwrap();
+        assert_eq!(load_at(path).config.viewer.start_map, 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

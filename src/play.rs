@@ -17,10 +17,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_egui::egui;
 
 use crate::config::{normalize, ForgeConfig};
-use crate::copy::copy_icon;
 use crate::db::Db;
 use crate::process::{Process, StopBy, LOG_LINES};
 use crate::realmd::{LoginState, Realmd};
@@ -274,7 +272,7 @@ fn drive(
         (_, LoginState::Crashed(e)) => Some(format!("the login server didn't start: {e}")),
         (RealmState::Crashed(e), _) => Some(format!("the test realm didn't start: {e}")),
         (RealmState::Stopped, _) if realm.missing.is_some() => {
-            Some("the test realm isn't set up yet: see Server › Servers…".into())
+            Some("the test realm isn't set up yet: see Settings › Servers".into())
         }
         (RealmState::Stopped, _) => Some("the test realm was stopped".into()),
         (_, LoginState::Stopped) if realmd.missing().is_some() => Some(format!(
@@ -323,146 +321,6 @@ fn stop_on_exit(mut exits: MessageReader<AppExit>, mut play: ResMut<Play>) {
 
 // ---------------------------------------------------------------------------------------------
 // The interface.
-
-/// The ▶ Sandbox button, at the right of the menu bar.
-pub fn button(
-    ui: &mut egui::Ui,
-    play: &mut Play,
-    realm: &mut TestRealm,
-    realmd: &mut Realmd,
-    db: &mut Db,
-) {
-    let ready = db.sandbox_ready();
-    match &play.state {
-        PlayState::Waiting => {
-            ui.add_enabled(false, egui::Button::new("Starting servers…"));
-            ui.spinner();
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
-        }
-        PlayState::Running => {
-            ui.add_enabled(false, egui::Button::new("▶ Sandbox"))
-                .on_disabled_hover_text("benilla is running on the test realm");
-            ui.ctx().request_repaint_after(Duration::from_millis(500));
-        }
-        PlayState::Idle | PlayState::Failed(_) => {
-            let mut b = ui
-                .add_enabled(ready, egui::Button::new("▶ Sandbox"))
-                .on_disabled_hover_text("Create the sandbox first (Server › Sandbox…)");
-            b = match &play.state {
-                PlayState::Failed(e) => b.on_hover_text(format!("Last try: {e}")),
-                _ => b.on_hover_text(
-                    "Play the sandbox in benilla, on the test realm (its own client data and \
-                     profile). Starts the login server and the test realm if they're off.",
-                ),
-            };
-            if b.clicked() {
-                play.press(realm, realmd, db);
-            }
-            if let PlayState::Failed(e) = &play.state {
-                ui.colored_label(egui::Color32::from_rgb(240, 110, 110), "⚠")
-                    .on_hover_text(e);
-            }
-        }
-    }
-}
-
-/// The question when the test realm hasn't loaded the latest edits.
-pub fn restart_prompt(
-    ctx: &egui::Context,
-    play: &mut Play,
-    realm: &mut TestRealm,
-    realmd: &mut Realmd,
-    db: &mut Db,
-) {
-    if !play.ask_restart {
-        return;
-    }
-    // Esc = Cancel.
-    if crate::esc::closes(ctx, egui::Id::new("forge_play_restart")) {
-        play.ask_restart = false;
-        return;
-    }
-    egui::Window::new("Play")
-        .id(egui::Id::new("forge_play_restart"))
-        .collapsible(false)
-        .resizable(false)
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.label(format!(
-                "The test realm started before your last {} change(s), so the game won't show \
-                 them until it restarts (players on it are saved first).",
-                realm.changes
-            ));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Restart and play").clicked() {
-                    play.go(true, realm, realmd, db);
-                }
-                if ui.button("Play anyway").clicked() {
-                    play.go(false, realm, realmd, db);
-                }
-                if ui.button("Cancel").clicked() {
-                    play.ask_restart = false;
-                }
-            });
-        });
-}
-
-/// The Servers window's game section.
-pub fn section(ui: &mut egui::Ui, play: &Play, setup: Option<&SandboxSetup>) {
-    let (text, color) = match &play.state {
-        PlayState::Idle => ("Not running".to_string(), egui::Color32::GRAY),
-        PlayState::Waiting => (
-            "Waiting for the servers…".to_string(),
-            egui::Color32::YELLOW,
-        ),
-        PlayState::Running => (
-            "Running on the test realm".to_string(),
-            egui::Color32::from_rgb(120, 220, 120),
-        ),
-        PlayState::Failed(e) => (e.clone(), egui::Color32::from_rgb(240, 110, 110)),
-    };
-    ui.horizontal(|ui| {
-        ui.label("Status");
-        ui.colored_label(color, text);
-    });
-    let mut paths: Vec<(&str, Option<PathBuf>)> = vec![
-        ("benilla", play.exe.clone()),
-        ("Profile", setup.map(profile_dir)),
-        ("Copied from", play.seed.clone()),
-        ("Output", setup.map(log_path)),
-    ];
-    if play.exe.is_none() {
-        ui.colored_label(
-            egui::Color32::from_rgb(240, 170, 80),
-            "benilla wasn't found in the client folder; set [play] benilla in forge.toml.",
-        );
-        paths.remove(0);
-    }
-    for (label, p) in paths {
-        if let Some(p) = p {
-            ui.horizontal(|ui| {
-                ui.label(label);
-                let text = p.display().to_string();
-                ui.monospace(&text);
-                copy_icon(ui, ("play-path", label), text);
-            });
-        }
-    }
-    let lines = play.log(LOG_LINES);
-    if !lines.is_empty() {
-        crate::fields::scroll()
-            .id_salt("play_log")
-            .stick_to_bottom(true)
-            .max_height(140.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                for line in lines {
-                    ui.monospace(line);
-                }
-            });
-    }
-}
 
 #[cfg(test)]
 mod tests {

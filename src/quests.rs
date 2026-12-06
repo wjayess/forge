@@ -1,6 +1,6 @@
 //! Quests as records ([`crate::record`]): the list, one quest with everything linked to it, and
 //! saving an edited quest through the sandbox history. The editor window is
-//! [`crate::quest_editor`].
+//! the quest editor (`web/quest.rs`).
 //!
 //! A quest is its `quest_template` rows (one per patch it changed in; the server uses the
 //! newest at or below `WowPatch`), who starts and ends it (`creature_`/`gameobject_questrelation`,
@@ -37,11 +37,8 @@ pub struct QuestSummary {
     pub level: i64,
     pub min_level: i64,
     pub zone: i64,
-    pub xp: i64,
-    pub money: i64,
     /// `NextQuestInChain` (0 = none): which quests another one leads to.
     pub next_in_chain: u32,
-    pub title_lc: String,
 }
 
 /// Where a required item comes from: a creature's or chest's loot.
@@ -88,32 +85,29 @@ pub fn effective_index(rows: &[Row], patch: u32) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
-/// entry, patch, Title, QuestLevel, MinLevel, ZoneOrSort, RewXP, RewOrReqMoney, NextQuestInChain.
-type SummaryRow = (u32, u32, Option<String>, i64, i64, i64, i64, i64, i64);
+/// entry, patch, Title, QuestLevel, MinLevel, ZoneOrSort, NextQuestInChain.
+type SummaryRow = (u32, u32, Option<String>, i64, i64, i64, i64);
 
 /// Every quest's effective row, by entry.
 pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<QuestSummary>, HistoryError> {
     let rows: Vec<SummaryRow> = conn.exec(
         format!(
             "SELECT `entry`, `patch`, `Title`, `QuestLevel`, `MinLevel`, `ZoneOrSort`, \
-                    `RewXP`, `RewOrReqMoney`, `NextQuestInChain` \
+                    `NextQuestInChain` \
              FROM {}.`quest_template` WHERE `patch` <= ? ORDER BY `entry`, `patch`",
             q(world)
         ),
         (patch,),
     )?;
     let mut by: Vec<QuestSummary> = Vec::new();
-    for (entry, _, title, level, min_level, zone, xp, money, next) in rows {
+    for (entry, _, title, level, min_level, zone, next) in rows {
         let title = title.unwrap_or_default();
         let s = QuestSummary {
             entry,
-            title_lc: title.to_lowercase(),
             title,
             level,
             min_level,
             zone,
-            xp,
-            money,
             next_in_chain: next.max(0) as u32,
         };
         // Rows come by entry then patch: a later one replaces the earlier.

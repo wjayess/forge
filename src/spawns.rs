@@ -33,10 +33,9 @@ pub struct SpawnStore {
     grid: HashMap<(i32, i32), Vec<usize>>,
     /// Index-parallel: the spawn's model instance, while it has one ([`crate::models`]).
     pub models: Vec<Option<Entity>>,
-    /// Index-parallel: the spawn's height and footprint radius in yards, its model's once one has
-    /// been placed, else the marker's. Picking, labels and the selection ring read them.
-    pub heights: Vec<f32>,
-    pub radii: Vec<f32>,
+    /// Index-parallel: the box a click or Tab takes the spawn by ([`PickBox`]), its model's once
+    /// one has been placed, else the marker's.
+    pub boxes: Vec<PickBox>,
     /// Index-parallel: the selection ring's radius in yards and where the overhead name hangs,
     /// from the model once placed ([`crate::models`]).
     pub rings: Vec<f32>,
@@ -122,8 +121,7 @@ impl SpawnStore {
         retain(&mut self.spawns, &keep);
         retain(&mut self.markers, &keep);
         retain(&mut self.models, &keep);
-        retain(&mut self.heights, &keep);
-        retain(&mut self.radii, &keep);
+        retain(&mut self.boxes, &keep);
         retain(&mut self.rings, &keep);
         retain(&mut self.overheads, &keep);
         self.active = self.active.iter().filter_map(|&i| remap[i]).collect();
@@ -215,9 +213,8 @@ impl SpawnStore {
                     }
                 }
                 None => {
-                    let (h, r) = marker_size(s.kind);
-                    self.heights.push(h);
-                    self.radii.push(r);
+                    let h = marker_height(s.kind);
+                    self.boxes.push(PickBox::marker(s.kind));
                     self.rings.push(default_ring(s.kind));
                     self.overheads.push(Overhead {
                         point: None,
@@ -247,8 +244,7 @@ impl SpawnStore {
         self.spawns.clear();
         self.active.clear();
         self.grid.clear();
-        self.heights.clear();
-        self.radii.clear();
+        self.boxes.clear();
         self.rings.clear();
         self.overheads.clear();
         self.selected = None;
@@ -437,10 +433,103 @@ pub(crate) fn marker_center(s: &Spawn) -> Vec3 {
     }
 }
 
-fn marker_size(kind: SpawnKind) -> (f32, f32) {
+fn marker_height(kind: SpawnKind) -> f32 {
     match kind {
-        SpawnKind::Creature => (CREATURE_HEIGHT, CREATURE_RADIUS),
-        SpawnKind::GameObject => (OBJECT_SIZE, OBJECT_SIZE * 0.5),
+        SpawnKind::Creature => CREATURE_HEIGHT,
+        SpawnKind::GameObject => OBJECT_SIZE,
+    }
+}
+
+/// The box a spawn is clicked by: its model's own box at its scale, in yards, in the model's
+/// space (feet at the origin, turned with the spawn). A ball around the spawn's height and
+/// footprint, which this replaced, was far bigger than a wide, flat or hovering model (a bat's
+/// reached from the ground under it out to its wing tips), so it took clicks meant for whatever
+/// stood near it.
+#[derive(Clone, Copy, Debug)]
+pub struct PickBox {
+    pub center: Vec3,
+    pub half: Vec3,
+}
+
+impl PickBox {
+    /// Never thinner than this to click, in yards (a flat rug, a thin sign).
+    const MIN_HALF: f32 = 0.15;
+    /// How much a box grows per yard from the eye, so far things stay clickable.
+    const GROW: f32 = 0.004;
+
+    pub fn new(min: Vec3, max: Vec3) -> Self {
+        PickBox {
+            center: (min + max) * 0.5,
+            half: (max - min) * 0.5,
+        }
+    }
+
+    /// Standing on the origin, `height` tall and `radius` to each side.
+    pub fn upright(height: f32, radius: f32) -> Self {
+        PickBox {
+            center: Vec3::Y * (height * 0.5),
+            half: Vec3::new(radius, height * 0.5, radius),
+        }
+    }
+
+    /// The marker's: a spawn without a model yet.
+    fn marker(kind: SpawnKind) -> Self {
+        match kind {
+            SpawnKind::Creature => Self::upright(CREATURE_HEIGHT, CREATURE_RADIUS),
+            SpawnKind::GameObject => Self::upright(OBJECT_SIZE, OBJECT_SIZE * 0.5),
+        }
+    }
+
+    /// Both boxes in one.
+    pub fn with(self, other: PickBox) -> Self {
+        PickBox::new(
+            (self.center - self.half).min(other.center - other.half),
+            (self.center + self.half).max(other.center + other.half),
+        )
+    }
+
+    pub fn scaled(self, by: f32) -> Self {
+        PickBox {
+            center: self.center * by,
+            half: self.half * by,
+        }
+    }
+
+    pub fn raised(self, by: f32) -> Self {
+        PickBox {
+            center: self.center + Vec3::Y * by,
+            half: self.half,
+        }
+    }
+
+    /// The ball around it: Tab's line-of-sight slack.
+    fn reach(&self) -> f32 {
+        self.half.length()
+    }
+
+    fn volume(&self) -> f32 {
+        let h = self.half.max(Vec3::splat(Self::MIN_HALF));
+        8.0 * h.x * h.y * h.z
+    }
+
+    /// Where a ray (in the box's space) goes in and comes out, if it passes through.
+    fn crossed(&self, origin: Vec3, dir: Vec3) -> Option<(f32, f32)> {
+        let far = (self.center - origin).length();
+        let half = self.half.max(Vec3::splat(Self::MIN_HALF)) + Vec3::splat(far * Self::GROW);
+        let (lo, hi) = (self.center - half, self.center + half);
+        let (mut enter, mut exit) = (0.0f32, f32::INFINITY);
+        for a in 0..3 {
+            if dir[a].abs() < 1e-6 {
+                if origin[a] < lo[a] || origin[a] > hi[a] {
+                    return None;
+                }
+                continue;
+            }
+            let (t0, t1) = ((lo[a] - origin[a]) / dir[a], (hi[a] - origin[a]) / dir[a]);
+            enter = enter.max(t0.min(t1));
+            exit = exit.min(t0.max(t1));
+        }
+        (enter <= exit).then_some((enter, exit))
     }
 }
 
@@ -498,8 +587,7 @@ fn receive_spawns(
         "forge: map {}: {} creatures, {} gameobjects",
         batch.map, store.creature_count, store.gameobject_count
     );
-    store.heights = spawns.iter().map(|s| marker_size(s.kind).0).collect();
-    store.radii = spawns.iter().map(|s| marker_size(s.kind).1).collect();
+    store.boxes = spawns.iter().map(|s| PickBox::marker(s.kind)).collect();
     // Until a model measures them: the client's ring for a unit without a model, and a name over
     // the marker.
     store.rings = spawns.iter().map(|s| default_ring(s.kind)).collect();
@@ -507,7 +595,7 @@ fn receive_spawns(
         .iter()
         .map(|s| Overhead {
             point: None,
-            fallback: marker_size(s.kind).0,
+            fallback: marker_height(s.kind),
         })
         .collect();
     store.models = vec![None; spawns.len()];
@@ -626,19 +714,37 @@ fn pick(
     let wall = trace.nearest(ray).unwrap_or(f32::INFINITY);
 
     let range = cfg.config.viewer.view_distance.max(10.0);
-    let mut best: Option<(usize, f32)> = None;
-    for i in store.near(ray.origin, range) {
-        if !filter.shows(store.spawns[i].kind) {
-            continue;
-        }
-        let Some(t) = ray_hits(&store, i, ray, range, wall) else {
-            continue;
-        };
-        if best.is_none_or(|(_, bt)| t < bt) {
-            best = Some((i, t));
+    let mut hits: Vec<Hit> = store
+        .near(ray.origin, range)
+        .into_iter()
+        .filter(|&i| filter.shows(store.spawns[i].kind))
+        .filter_map(|i| ray_hits(&store, i, ray, range, wall))
+        .collect();
+    hits.sort_by(|a, b| a.enter.total_cmp(&b.enter));
+    select.write(Select(clicked(&hits)));
+}
+
+/// A click's ray through one spawn's box.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Hit {
+    pub spawn: usize,
+    /// Where the ray goes into the box and comes out, in yards from the eye.
+    pub enter: f32,
+    pub exit: f32,
+    pub volume: f32,
+}
+
+/// Which of the boxes a click went through it takes (`hits` nearest first): the nearest, as in
+/// game, unless the ray is still inside that box when it reaches a smaller one: then the
+/// smaller, so an NPC under a bat's wings, in a tent or behind a banner is the one clicked.
+fn clicked(hits: &[Hit]) -> Option<usize> {
+    let mut best = *hits.first()?;
+    for h in &hits[1..] {
+        if h.enter <= best.exit && h.volume < best.volume {
+            best = *h;
         }
     }
-    select.write(Select(best.map(|(i, _)| i)));
+    Some(best.spawn)
 }
 
 /// How long a Tab pick is skipped by the next presses (benilla's `HISTORY_SECS`).
@@ -686,9 +792,8 @@ fn tab_target(
         if !filter.shows(s.kind) || recent.iter().any(|(k, _)| *k == (s.kind, s.guid)) {
             continue;
         }
-        let h = store.heights.get(i).copied().unwrap_or(CREATURE_HEIGHT);
-        let r = store.radii.get(i).copied().unwrap_or(CREATURE_RADIUS);
-        let middle = wow_to_bevy(s.pos) + Vec3::Y * (h * 0.5);
+        let Some(b) = store.boxes.get(i) else { continue };
+        let middle = wow_to_bevy(s.pos) + crate::models::spawn_rotation(s) * b.center;
         let dist = eye.distance(middle);
         if dist > range {
             continue;
@@ -706,7 +811,7 @@ fn tab_target(
             continue;
         }
         // The ground or floor it stands in doesn't hide it.
-        if trace.blocked(eye, middle, (h * 0.5).max(r)) {
+        if trace.blocked(eye, middle, b.reach()) {
             continue;
         }
         best = Some((i, score));
@@ -718,28 +823,21 @@ fn tab_target(
     }
 }
 
-/// Where along `ray` it passes through spawn `i` (a sphere around its model's or marker's
-/// middle), if it does within `range` and before the world hit `wall`.
-pub(crate) fn ray_hits(store: &SpawnStore, i: usize, ray: Ray3d, range: f32, wall: f32) -> Option<f32> {
+/// `ray` through spawn `i`'s box ([`PickBox`]), if it goes through within `range` and before
+/// the world hit `wall`.
+pub(crate) fn ray_hits(store: &SpawnStore, i: usize, ray: Ray3d, range: f32, wall: f32) -> Option<Hit> {
     let s = store.spawns.get(i)?;
-    let dir = *ray.direction;
-    let h = store.heights.get(i).copied().unwrap_or(CREATURE_HEIGHT);
-    let r = store.radii.get(i).copied().unwrap_or(CREATURE_RADIUS);
-    let c = wow_to_bevy(s.pos) + Vec3::Y * (h * 0.5);
-    let to = c - ray.origin;
-    let t = to.dot(dir);
-    if !(0.0..=range).contains(&t) {
-        return None;
-    }
-    let miss = (to - dir * t).length();
-    // The bigger of half-height and footprint, a little generous at range.
-    let reach = (h * 0.5).max(r) + t * 0.004;
-    if miss > reach {
-        return None;
-    }
-    // Where the ray enters the spawn's sphere; the world hit must be beyond it.
-    let entry = t - (reach * reach - miss * miss).max(0.0).sqrt();
-    (wall > entry).then_some(t)
+    let b = store.boxes.get(i)?;
+    // The ray in the model's space: feet at the origin, turned back by the spawn's rotation.
+    let back = crate::models::spawn_rotation(s).inverse();
+    let origin = back * (ray.origin - wow_to_bevy(s.pos));
+    let (enter, exit) = b.crossed(origin, back * *ray.direction)?;
+    (enter <= range && wall > enter).then_some(Hit {
+        spawn: i,
+        enter,
+        exit,
+        volume: b.volume(),
+    })
 }
 
 /// Swap the old and new selection's marker materials.
@@ -775,4 +873,55 @@ fn apply_selection(
         }
     }
     store.selected = next;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hit(spawn: usize, b: &PickBox, at: Vec3, origin: Vec3, dir: Vec3) -> Option<Hit> {
+        let (enter, exit) = b.crossed(origin - at, dir)?;
+        Some(Hit {
+            spawn,
+            enter,
+            exit,
+            volume: b.volume(),
+        })
+    }
+
+    /// A bat hovering in front of an NPC: its box is up where it flies, so a click on the NPC
+    /// under it goes to the NPC (the old ball reached from the ground to its wing tips).
+    #[test]
+    fn a_click_under_a_hovering_bat_takes_the_npc() {
+        let bat = PickBox::new(Vec3::new(-2.0, 2.0, -0.5), Vec3::new(2.0, 3.2, 0.5));
+        let npc = PickBox::upright(2.0, 0.4);
+        let eye = Vec3::new(0.0, 1.0, 10.0);
+        let dir = Vec3::NEG_Z;
+        // The bat hovers 3 yd nearer the eye than the NPC.
+        assert!(hit(0, &bat, Vec3::new(0.0, 0.0, 3.0), eye, dir).is_none());
+        assert!(hit(1, &npc, Vec3::ZERO, eye, dir).is_some());
+    }
+
+    /// Inside a bigger box the smaller one wins; apart, the nearer one does.
+    #[test]
+    fn the_smaller_box_wins_inside_a_bigger_one() {
+        let tent = PickBox::upright(4.0, 3.0);
+        let npc = PickBox::upright(2.0, 0.4);
+        let eye = Vec3::new(0.0, 1.0, 10.0);
+        let dir = Vec3::NEG_Z;
+        let mut hits = vec![
+            hit(0, &tent, Vec3::ZERO, eye, dir).unwrap(),
+            hit(1, &npc, Vec3::ZERO, eye, dir).unwrap(),
+        ];
+        hits.sort_by(|a, b| a.enter.total_cmp(&b.enter));
+        assert_eq!(clicked(&hits), Some(1));
+        // Two NPCs in a line: the nearer one.
+        let mut hits = vec![
+            hit(0, &npc, Vec3::ZERO, eye, dir).unwrap(),
+            hit(1, &npc, Vec3::new(0.0, 0.0, 4.0), eye, dir).unwrap(),
+        ];
+        hits.sort_by(|a, b| a.enter.total_cmp(&b.enter));
+        assert_eq!(clicked(&hits), Some(1));
+        assert_eq!(clicked(&[]), None);
+    }
 }

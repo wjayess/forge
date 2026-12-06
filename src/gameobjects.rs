@@ -25,7 +25,6 @@ pub struct GoSummary {
     pub name: String,
     pub kind: i64,
     pub display: u32,
-    pub name_lc: String,
 }
 
 /// One gameobject, loaded.
@@ -79,7 +78,6 @@ pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<GoSummary>, 
         let name = name.unwrap_or_default();
         let s = GoSummary {
             entry,
-            name_lc: name.to_lowercase(),
             name,
             kind,
             display: display.max(0) as u32,

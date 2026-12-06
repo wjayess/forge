@@ -1240,6 +1240,18 @@ impl History {
         Ok(said)
     }
 
+    /// Start over: let go of every entry of the sandbox's history, the base too. Only for a
+    /// rebuild from the real data (what the entries changed is still in the sandbox until
+    /// then). Publish's history is another table and stays.
+    pub fn forget(&mut self, conn: &mut Conn) -> HResult<()> {
+        if !matches!(self.guard, Guard::Sandbox) {
+            return Err(HistoryError::Other("only the sandbox's history can be cleared".into()));
+        }
+        conn.query_drop(format!("DELETE FROM {}", self.it()))?;
+        conn.query_drop(format!("DELETE FROM {}", self.et()))?;
+        Ok(())
+    }
+
     /// After the sandbox is rebuilt from the real data: make every applied change again, in
     /// order. A change that no longer fits (the real data changed under it) is marked undone with
     /// a note, so it can be redone from History if it fits later. Returns how many were made and
@@ -1257,7 +1269,7 @@ impl History {
                 // The earlier changes, row by row: one that no longer fits is left out alone.
                 let off = self.replay_base(conn, id)?;
                 if off > 0 {
-                    skipped.push(format!("{off} row(s) of the earlier changes"));
+                    skipped.push(format!("{off} of the earlier changes"));
                 }
                 continue;
             }
@@ -1284,10 +1296,29 @@ impl History {
                 .filter(|(_, s)| **s == Stand::AtOrigin)
                 .map(|(i, _)| i)
                 .collect();
+            if todo.iter().any(|i| !self.can_make(i)) {
+                self.set_state(conn, id, "undone")?;
+                self.set_note(
+                    conn,
+                    id,
+                    "Skipped when the sandbox was rebuilt: the files it wrote weren't kept any \
+                     more (the sandbox folder they were stored in is gone).",
+                )?;
+                skipped.push(format!("#{id} {label} (its files are gone)"));
+                continue;
+            }
             self.write(conn, &todo, Dir::Forward)?;
             made += 1;
         }
         Ok((made, skipped))
+    }
+
+    /// Whether an item can be made forward again: a file needs its new contents in the store.
+    fn can_make(&self, item: &Item) -> bool {
+        match item {
+            Item::File { after: Some(hash), .. } => self.store.has(hash),
+            _ => true,
+        }
     }
 
     /// Make the base's rows again after a rebuild, each on its own. Rows it only keeps for
@@ -1306,14 +1337,16 @@ impl History {
             })
             .collect();
         let stands = self.stands(conn, &items, Dir::Forward)?;
-        let todo: Vec<&Item> = items
+        // A file whose stored contents are gone can't be made again: left out alone, as a
+        // row that no longer fits is.
+        let (todo, lost): (Vec<&Item>, Vec<&Item>) = items
             .iter()
             .zip(&stands)
             .filter(|(_, s)| **s == Stand::AtOrigin)
             .map(|(i, _)| i)
-            .collect();
+            .partition(|i| self.can_make(i));
         self.write(conn, &todo, Dir::Forward)?;
-        Ok(stands.iter().filter(|s| **s == Stand::Neither).count())
+        Ok(stands.iter().filter(|s| **s == Stand::Neither).count() + lost.len())
     }
 
     /// Keep the history to [`KEEP`] entries, after each change (failing quietly: the change
@@ -1822,6 +1855,73 @@ pub(crate) mod db_tests {
         );
         h.undo(&mut conn, id).unwrap();
         assert_eq!(std::fs::read(&link).unwrap(), b"original");
+        teardown(&mut conn, &world, &meta, &root);
+    }
+
+    #[test]
+    fn a_rebuild_without_the_store_skips_the_files_and_makes_the_rest() {
+        let Some(mut conn) = connect() else { return };
+        let (world, meta, root) = setup(&mut conn, "lost_store");
+        let mut h = History::new(&meta, &world, &root).unwrap();
+        let real = root.join("real.dbc");
+        std::fs::write(&real, b"original").unwrap();
+        let link = root.join("server").join("data").join("real.dbc");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::hard_link(&real, &link).unwrap();
+        let before = h.store().put_file(&link).unwrap();
+        let after = h.store().put(b"edited").ok();
+        let file = h
+            .record(&mut conn, "edit dbc", None, &[Item::File { path: "server/data/real.dbc".into(), before, after }])
+            .unwrap();
+        let moved = set_x(&mut conn, &world, 1, 5.0);
+        h.record(&mut conn, "move", None, &[moved]).unwrap();
+
+        // The sandbox folder (its store too) is lost; a rebuild links the data afresh and
+        // copies the world again.
+        std::fs::remove_dir_all(root.join("store")).unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::fs::hard_link(&real, &link).unwrap();
+        conn.query_drop(format!("UPDATE {}.`creature` SET `position_x` = -8913.23 WHERE `guid` = 1", q(&world))).unwrap();
+
+        let (made, skipped) = h.replay(&mut conn).unwrap();
+        assert_eq!(made, 1, "the row change is made again");
+        assert_eq!(skipped.len(), 1, "{skipped:?}");
+        assert_eq!(std::fs::read(&link).unwrap(), b"original");
+        let state: String = conn
+            .query_first(format!("SELECT `state` FROM {} WHERE `id` = {file}", h.et()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(state, "undone");
+        let x: f32 = conn
+            .query_first(format!("SELECT `position_x` FROM {}.`creature` WHERE `guid` = 1", q(&world)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(x, 5.0);
+        teardown(&mut conn, &world, &meta, &root);
+    }
+
+    #[test]
+    fn starting_over_leaves_nothing_to_make_again() {
+        let Some(mut conn) = connect() else { return };
+        let (world, meta, root) = setup(&mut conn, "start_over");
+        let mut h = History::new(&meta, &world, &root).unwrap();
+        let moved = set_x(&mut conn, &world, 1, 5.0);
+        h.record(&mut conn, "move", None, &[moved]).unwrap();
+        // A rebuild copies the real world again, then replays what the history holds.
+        conn.query_drop(format!("UPDATE {}.`creature` SET `position_x` = -8913.23 WHERE `guid` = 1", q(&world))).unwrap();
+        h.forget(&mut conn).unwrap();
+        let (made, skipped) = h.replay(&mut conn).unwrap();
+        assert_eq!((made, skipped.len()), (0, 0));
+        let left: u64 = conn.query_first(format!("SELECT COUNT(*) FROM {}", h.et())).unwrap().unwrap();
+        assert_eq!(left, 0);
+        let x: f32 = conn
+            .query_first(format!("SELECT `position_x` FROM {}.`creature` WHERE `guid` = 1", q(&world)))
+            .unwrap()
+            .unwrap();
+        assert_eq!(x, -8913.23);
+        // The next change is recorded as usual.
+        let moved = set_x(&mut conn, &world, 1, 7.0);
+        h.record(&mut conn, "move again", None, &[moved]).unwrap();
         teardown(&mut conn, &world, &meta, &root);
     }
 

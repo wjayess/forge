@@ -28,8 +28,13 @@ bevy = { version = "0.18.1", default-features = false, features = [
     # decodes the archives' WAV and MP3 sounds with symphonia (below), as benilla does.
     "bevy_audio",
 ] }
-# The editor UI. 0.39 is the bevy_egui line for Bevy 0.18, the one benilla's debug panel uses.
-bevy_egui = "0.39"
+# The clipboard for the page's copy and paste (the web view has no Edit menu of its own);
+# AppKit on macOS, Win32 on Windows. Already in the tree.
+arboard = { version = "3", default-features = false }
+
+# The game's own pictures (minimap tiles, the loading screen) handed to the page as PNGs.
+# Already in the tree.
+png = "0.18"
 
 # The VMaNGOS database: a pure-Rust MySQL client, so it builds the same on macOS and Windows with
 # no system libraries. No TLS yet; add the `rustls-tls` feature when the server moves off-box.
@@ -43,8 +48,8 @@ rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
 # own version, already in the tree.
 avian3d = { version = "0.6", default-features = false }
 
-# Rasterizes spawn names in the game's own font (FRIZQT__.TTF from the MPQs); already in the tree
-# through egui, pure Rust on both platforms.
+# Rasterizes spawn names in the game's own font (FRIZQT__.TTF from the MPQs); pure Rust on both
+# platforms.
 ab_glyph = "0.2"
 
 # Error plumbing for the body compositor's texture reads (benilla's own error type).
@@ -62,6 +67,22 @@ symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm
 # forge.toml
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+
+# forge's interface: the system's own web view (WKWebView on macOS, WebView2 on Windows),
+# laid see-through over the world. Nothing to install to run forge: both come with the OS.
+wry = { version = "0.58", default-features = false }
+
+# The web layer's click-through on macOS: a view of forge's own around the web view that lets
+# clicks outside the UI fall through to the world. The versions winit already uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSArray", "NSString", "NSUserDefaults"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSGraphics"] }
+
+# The same on Windows: a child window of forge's own around the web view, clipped to the UI
+# (a window region), so clicks elsewhere reach the world.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
 
 [patch.crates-io]
 # benilla's patched wgpu-hal (a presentation stall is waited out, not turned into a lost device).

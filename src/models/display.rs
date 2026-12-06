@@ -19,6 +19,8 @@ use benilla_world::model_render::{M2BatchMaterials, ModelKind};
 
 use super::composite::{self, Composites};
 use super::DisplayTables;
+use crate::spawns::PickBox;
+use benilla_assets::coords::wow_to_bevy;
 
 /// What a model is and which row names it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -122,6 +124,8 @@ pub struct Built {
     /// Model-local height and footprint radius in yards, before the instance's scale.
     pub height: f32,
     pub radius: f32,
+    /// The box a click takes it by, model-local ([`PickBox`]).
+    pub pick: PickBox,
     /// The selection ring's model-local radius, the client's footprint
     /// (`M2Bounds::ring_footprint`, 1.2 for a model without bounds); a WMO's footprint radius.
     pub ring: f32,
@@ -498,6 +502,17 @@ fn build(
                 }
                 None => extent(&parts),
             };
+            // Where it stands in its idle (a bat hovers over its spot, wings out), else the
+            // header's box, else its parts'.
+            let header = model.bounds.map(|b| {
+                let (a, c) = (wow_to_bevy(b.bbox_min), wow_to_bevy(b.bbox_max));
+                PickBox::new(a.min(c), a.max(c))
+            });
+            let pick = idle_aabb
+                .map(|a| PickBox::new(a.min().into(), a.max().into()))
+                .or(header)
+                .or_else(|| parts_box(&parts))
+                .unwrap_or_else(|| PickBox::upright(height, radius));
             let (ring, bbox_z) = match model.bounds {
                 Some(b) => (b.ring_footprint, b.bbox_max[2] - b.bbox_min[2]),
                 None => (benilla_formats::DEGENERATE_RING_FOOTPRINT, height),
@@ -518,6 +533,7 @@ fn build(
                 item_visual: p.item_visual,
                 height,
                 radius,
+                pick,
                 ring,
                 bbox_z,
                 dbc_scale: p.dbc_scale,
@@ -545,6 +561,7 @@ fn build(
                 });
             }
             let (height, radius) = extent(&parts);
+            let pick = parts_box(&parts).unwrap_or_else(|| PickBox::upright(height, radius));
             let (ring, bbox_z) = (radius, height);
             Some(Built {
                 kind: p.kind,
@@ -562,6 +579,7 @@ fn build(
                 item_visual: 0,
                 height,
                 radius,
+                pick,
                 ring,
                 bbox_z,
                 dbc_scale: p.dbc_scale,
@@ -571,18 +589,23 @@ fn build(
     }
 }
 
-/// Height and footprint radius from the parts' boxes (Bevy space, so height is y).
-fn extent(parts: &[Part]) -> (f32, f32) {
+/// The box around every part's box, if any part has one.
+fn parts_box(parts: &[Part]) -> Option<PickBox> {
     let mut lo = Vec3::splat(f32::MAX);
     let mut hi = Vec3::splat(f32::MIN);
     for a in parts.iter().filter_map(|p| p.aabb) {
         lo = lo.min(Vec3::from(a.min()));
         hi = hi.max(Vec3::from(a.max()));
     }
-    if lo.x > hi.x {
+    (lo.x <= hi.x).then(|| PickBox::new(lo, hi))
+}
+
+/// Height and footprint radius from the parts' boxes (Bevy space, so height is y).
+fn extent(parts: &[Part]) -> (f32, f32) {
+    let Some(b) = parts_box(parts) else {
         return (1.0, 0.5);
-    }
-    let size = hi - lo;
+    };
+    let size = b.half * 2.0;
     (size.y.max(0.5), (size.x.max(size.z) * 0.5).max(0.3))
 }
 

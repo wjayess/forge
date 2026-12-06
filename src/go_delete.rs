@@ -21,7 +21,7 @@ use mysql::{Conn, Value};
 use crate::creature_delete::{count, delete_items, quest_notes, quest_title, script_tables, DeletePlan, PlanList};
 use crate::go_types::{self, K};
 use crate::history::{q, HistoryError, Item};
-use crate::list_editor::Owner;
+use crate::lists::Owner;
 use crate::lists;
 
 /// Tables whose rows exist only for this object (keyed by its entry): they always go.

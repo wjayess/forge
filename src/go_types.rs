@@ -90,12 +90,10 @@ pub const TYPES: &[(i64, &str, &str)] = &[
     (30, "Aura generator", "Gives an aura to whoever is near"),
 ];
 
-/// The type's name, or "type N".
-pub fn type_name(t: i64) -> String {
-    TYPES
-        .iter()
-        .find(|x| x.0 == t)
-        .map_or_else(|| format!("type {t}"), |x| x.1.to_string())
+
+/// A type's name ("Chest"), for the info card and the Add spawn list.
+pub fn type_name(t: i64) -> &'static str {
+    TYPES.iter().find(|x| x.0 == t).map_or("Gameobject", |x| x.1)
 }
 
 const LOCK: &str = "Lock.dbc id: what opens it (a key, a skill like Herbalism, or a spell); 0 = anyone";

@@ -50,19 +50,13 @@ impl Record {
     }
 
     /// A new row for `table` with these values set (each kept in its column's type).
+    #[cfg(test)]
     pub fn new_row(&self, table: &str, set: &[(&str, i64)]) -> Option<Row> {
         let mut row = self.defaults.get(table)?.clone();
         for (c, v) in set {
             set_int(&mut row, c, *v);
         }
         Some(row)
-    }
-
-    pub fn limit(&self, table: &str, column: &str) -> (i64, i64) {
-        self.limits
-            .get(&(table.to_string(), column.to_string()))
-            .copied()
-            .unwrap_or((i64::MIN, i64::MAX))
     }
 }
 
@@ -102,6 +96,15 @@ pub fn text(row: &Row, column: &str) -> String {
         Some(Value::Bytes(b)) => String::from_utf8_lossy(b).into_owned(),
         Some(Value::NULL) | None => String::new(),
         Some(v) => format!("{}", int_of(v)),
+    }
+}
+
+/// A row's value for display in a read-only table (fractions kept).
+pub fn cell(row: &Row, column: &str) -> String {
+    match get(row, column) {
+        Some(Value::Float(f)) => format!("{f}"),
+        Some(Value::Double(d)) => format!("{d}"),
+        _ => text(row, column),
     }
 }
 

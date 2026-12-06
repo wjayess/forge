@@ -21,7 +21,7 @@ use mysql::{Conn, Value};
 
 use crate::creature_delete::{count, delete_items, quest_title, script_tables, DeletePlan, PlanList};
 use crate::history::{q, HistoryError, Item};
-use crate::list_editor::Owner;
+use crate::lists::Owner;
 use crate::lists;
 
 /// Tables whose rows exist only for this item (keyed by its entry): they always go.
@@ -85,7 +85,7 @@ fn item_name(conn: &mut Conn, world: &str, patch: u32, entry: u32) -> Result<Str
 }
 
 /// Push `lines` as blockers, the first [`NAMED`] by name and the rest as "…and N more `what`".
-fn push_some(out: &mut Vec<String>, lines: Vec<String>, what: &str) {
+pub(crate) fn push_some(out: &mut Vec<String>, lines: Vec<String>, what: &str) {
     let more = lines.len().saturating_sub(NAMED);
     out.extend(lines.into_iter().take(NAMED));
     if more > 0 {

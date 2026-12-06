@@ -15,7 +15,7 @@
 //! Editor differences: the client shows NPC names by its "NPC Names" option and never names a
 //! gameobject; forge shows creature names within `[viewer] view_distance` while "Names over
 //! spawns" is on (the selection's always, as the client always names its target), and names
-//! gameobjects in white only when View › Gameobject names is on (off by default).
+//! gameobjects in white only when World › Gameobject names is on (off by default).
 
 use std::collections::HashMap;
 

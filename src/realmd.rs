@@ -13,10 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use bevy_egui::egui;
 
 use crate::config::normalize;
-use crate::copy::copy_icon;
 use crate::process::{self, port_in_use, Process, StopBy, LOG_LINES};
 
 pub struct RealmdPlugin;
@@ -284,118 +282,27 @@ fn stop_on_exit(mut exits: MessageReader<AppExit>, mut realmd: ResMut<Realmd>) {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// The interface.
-
-fn state_text(state: &LoginState) -> (String, egui::Color32) {
-    let green = egui::Color32::from_rgb(120, 220, 120);
+/// Its state in words, and the tone to say it in.
+pub(crate) fn state_text(state: &LoginState) -> (String, &'static str) {
     match state {
-        LoginState::Stopped => ("Stopped".into(), egui::Color32::GRAY),
-        LoginState::Starting => ("Starting…".into(), egui::Color32::YELLOW),
-        LoginState::Running => ("Running".into(), green),
-        LoginState::External => ("Running (started outside forge)".into(), green),
-        LoginState::Stopping => ("Stopping…".into(), egui::Color32::YELLOW),
-        LoginState::Crashed(e) => (
-            format!("Stopped: {e}"),
-            egui::Color32::from_rgb(240, 110, 110),
-        ),
+        LoginState::Stopped => ("Stopped".into(), "weak"),
+        LoginState::Starting => ("Starting…".into(), "warn"),
+        LoginState::Running => ("Running".into(), "ok"),
+        LoginState::External => ("Running (started outside forge)".into(), "ok"),
+        LoginState::Stopping => ("Stopping…".into(), "warn"),
+        LoginState::Crashed(e) => (format!("Stopped: {e}"), "bad"),
     }
 }
 
-/// The Servers window's login server section.
-pub fn section(ui: &mut egui::Ui, realmd: &mut Realmd) {
-    ui.label(
-        "Logs players in and lists the realms, the real one and the test realm alike. forge runs \
-         your realmd with its own conf, and stops it when forge closes.",
-    );
-    ui.add_space(4.0);
-    let (mut text, color) = state_text(&realmd.state);
-    if realmd.adopted() && realmd.state == LoginState::Running {
-        text = "Running (left by an earlier forge; forge stops it as its own)".into();
-    }
-    ui.horizontal(|ui| {
-        ui.label("Status");
-        ui.colored_label(color, text);
-        ui.label(egui::RichText::new(format!("port {}", realmd.port)).weak());
-    });
-    ui.horizontal(|ui| {
-        let can_start = realmd.missing().is_none()
-            && matches!(realmd.state, LoginState::Stopped | LoginState::Crashed(_));
-        let mut start = ui.add_enabled(can_start, egui::Button::new("Start"));
-        start = match realmd.missing() {
-            Some(why) => start.on_disabled_hover_text(why),
-            None => start.on_disabled_hover_text("Already running"),
-        };
-        if start.clicked() {
-            realmd.start();
-        }
-        let ours = matches!(realmd.state, LoginState::Starting | LoginState::Running);
-        let stop = ui
-            .add_enabled(ours, egui::Button::new("Stop"))
-            .on_disabled_hover_text(if realmd.state == LoginState::External {
-                "Started outside forge: stop it where it was started"
-            } else {
-                "Not running"
-            });
-        if stop.clicked() {
-            realmd.stop();
-        }
-    });
-    let paths = [
-        ("Conf", realmd.conf.clone()),
-        ("Logs folder", realmd.logs_dir.clone()),
-    ];
-    for (label, p) in paths {
-        if let Some(p) = p {
-            ui.horizontal(|ui| {
-                ui.label(label);
-                let text = p.display().to_string();
-                ui.monospace(&text);
-                copy_icon(ui, ("realmd-path", label), text);
-            });
-        }
-    }
-    if realmd.adopted() {
-        ui.label(
-            egui::RichText::new(
-                "Its output went to the forge that started it; its own log is in the logs folder.",
-            )
-            .weak(),
-        );
-    } else if realmd.state != LoginState::External {
-        let lines = realmd.log(LOG_LINES);
-        crate::fields::scroll()
-            .id_salt("realmd_log")
-            .stick_to_bottom(true)
-            .max_height(140.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                if lines.is_empty() {
-                    ui.label(egui::RichText::new("No output yet.").weak());
-                }
-                for line in lines {
-                    ui.monospace(line);
-                }
-            });
-    }
-}
-
-/// The status bar's piece.
-pub fn status(ui: &mut egui::Ui, realmd: &Realmd) {
-    let (text, color) = match &realmd.state {
-        LoginState::Running | LoginState::External => {
-            ("Login server up", egui::Color32::from_rgb(120, 220, 120))
-        }
-        LoginState::Starting => ("Login server starting…", egui::Color32::YELLOW),
-        LoginState::Stopping => ("Login server stopping…", egui::Color32::YELLOW),
-        LoginState::Stopped => ("Login server off", egui::Color32::GRAY),
-        LoginState::Crashed(_) => (
-            "Login server stopped unexpectedly",
-            egui::Color32::from_rgb(240, 110, 110),
-        ),
-    };
-    ui.separator();
-    ui.colored_label(color, text);
+/// The status bar's piece: its text and tone.
+pub fn status(realmd: &Realmd) -> Option<(&'static str, &'static str)> {
+    Some(match &realmd.state {
+        LoginState::Running | LoginState::External => ("Login server up", "ok"),
+        LoginState::Starting => ("Login server starting…", "warn"),
+        LoginState::Stopping => ("Login server stopping…", "warn"),
+        LoginState::Stopped => ("Login server off", "weak"),
+        LoginState::Crashed(_) => ("Login server stopped unexpectedly", "bad"),
+    })
 }
 
 #[cfg(test)]

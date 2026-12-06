@@ -285,8 +285,7 @@ fn stream_models(
                 if placed < PLACE_BUDGET {
                     let p = place(&mut commands, &mut palettes, s, &cache, &tables);
                     store.models[i] = Some(p.root);
-                    store.heights[i] = p.height;
-                    store.radii[i] = p.radius;
+                    store.boxes[i] = p.bounds;
                     store.rings[i] = p.ring;
                     store.overheads[i] = p.overhead;
                     placed += 1;

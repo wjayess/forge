@@ -7,10 +7,11 @@
 //!   move began) on terrain and building floors (doodads are ignored) and keeps its height over
 //!   the ground; hold Alt and move the mouse up or down to change that height. A click or Enter
 //!   drops it; Esc or a right-click puts it back.
-//! - **Turn:** R, then move the mouse left or right; Shift turns in 15° steps. A click or Enter
+//! - **Turn:** R, then it faces the point on the ground under the cursor (as a move follows
+//!   it); Shift turns in 15° steps. A click or Enter
 //!   applies; Esc or a right-click puts it back. A gameobject's rotation quaternion turns with its facing, so a
 //!   tilted object keeps its tilt.
-//! - **Snap to ground:** B (or Edit › Snap to ground) drops it onto the first terrain or building
+//! - **Snap to ground:** B (or World › Snap to ground) drops it onto the first terrain or building
 //!   floor below a point 3 yd over its feet (so a slightly buried spawn comes up). Its waypoints
 //!   stay. B during a move or a placement puts it back on the ground under the cursor (its
 //!   height over the floor goes to 0) and it keeps following; during a turn it drops where it
@@ -25,14 +26,15 @@
 //! the spawn is drawn where it would go (the store's copy is changed live and put back on Esc);
 //! the database's answer then sets it for good.
 //!
-//! The facing line and the hints by the cursor are an editor overlay, not part of the game view.
+//! The facing line is drawn in the world (gizmo lines, seen through whatever stands in front);
+//! the hint with the keys is the page's (`ui/src/shell/tool.tsx`, topic `tool`). Neither is
+//! part of the game's own look.
 
 use std::f32::consts::PI;
 
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_egui::{egui, EguiContexts, EguiPrimaryContextPass};
 
 use benilla_assets::coords::{bevy_to_wow, wow_to_bevy};
 use benilla_world::view::WorldCamera;
@@ -50,7 +52,8 @@ impl Plugin for SpawnEditPlugin {
     fn build(&self, app: &mut App) {
         // `input` runs in the spawn systems' chain, before the picker ([`crate::spawns`]).
         app.init_resource::<SpawnEdit>()
-            .add_systems(EguiPrimaryContextPass, overlay);
+            .add_systems(Startup, line_style)
+            .add_systems(Update, facing_line.after(crate::spawns::SpawnsSet));
     }
 }
 
@@ -114,13 +117,6 @@ impl SpawnEdit {
         self.awaiting = Some((kind, entry, pos));
     }
 
-    /// The template being placed, if any.
-    pub fn placing(&self) -> Option<(SpawnKind, u32)> {
-        match &self.mode {
-            Mode::Place(p) => Some((p.kind, p.entry)),
-            _ => None,
-        }
-    }
 
     /// Start moving or turning the selection (from the card).
     pub fn request(&mut self, tool: Tool) {
@@ -174,12 +170,13 @@ struct Turn {
     held: Held,
     /// B dropped it to the ground: the new height (WoW z), saved with the turn.
     ground_z: Option<f32>,
-    /// Mouse travel since the turn began, in pixels.
-    dx: f32,
+    /// Where it faces now (WoW radians): toward the cursor's spot on the ground, kept while
+    /// the cursor is on the spawn itself or off the ground.
+    facing: f32,
 }
 
-/// Radians per pixel of mouse travel while turning.
-const TURN_RATE: f32 = 0.01;
+/// The cursor this near the spawn's feet (yd) doesn't turn it: the angle would jump about.
+const TURN_DEAD: f32 = 0.25;
 /// Shift's step while turning.
 const SNAP: f32 = PI / 12.0;
 /// The most the mouse may move (px) between right press and release for a right-click (more is
@@ -210,6 +207,13 @@ pub fn turned_rotation(rotation: Option<[f32; 4]>, delta: f32) -> Option<[f32; 4
     }
     let q = (Quat::from_rotation_z(delta) * Quat::from_xyzw(x, y, z, w)).normalize();
     Some([q.x, q.y, q.z, q.w])
+}
+
+/// The facing (WoW radians, 0 = north, growing counter-clockwise seen from above) that looks
+/// from `from` toward `to`; `None` when `to` is on top of it.
+fn facing_toward(from: [f32; 3], to: [f32; 3]) -> Option<f32> {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    (dx.hypot(dy) > TURN_DEAD).then(|| wrap_facing(dy.atan2(dx)))
 }
 
 /// The spawn at its tool placement: `from` turned to `facing`.
@@ -375,7 +379,7 @@ pub fn input(
     if let Some((kind, entry)) = edit.place_request.take() {
         if !db.sandbox_ready() {
             db.notices
-                .push("Create the sandbox first (Server › Sandbox…) to add spawns.".into());
+                .push("The sandbox isn't ready (Settings › Sandbox): no spawns can be added.".into());
         } else {
             let held = match &edit.mode {
                 Mode::Grab(g) => Some(g.held),
@@ -476,7 +480,7 @@ pub fn input(
             }
             if tool.is_some() && !db.sandbox_ready() {
                 db.notices
-                    .push("Create the sandbox first (Server › Sandbox…) to move spawns.".into());
+                    .push("The sandbox isn't ready (Settings › Sandbox): spawns can't be moved.".into());
                 return;
             }
             match tool {
@@ -484,7 +488,7 @@ pub fn input(
                 Some(Tool::Turn) => {
                     edit.mode = Mode::Turn(Turn {
                         held,
-                        dx: 0.0,
+                        facing: held.from.orientation,
                         ground_z: None,
                     })
                 }
@@ -544,8 +548,19 @@ pub fn input(
                 edit.consumed = true;
                 return;
             }
-            if !looking.0 {
-                t.dx += motion.delta.x;
+            // It looks at the cursor's spot on the ground (a floor under the cursor, else the
+            // level its feet are on).
+            if let Some(ray) = ray.filter(|_| !looking.0) {
+                let feet = wow_to_bevy(t.held.from.pos);
+                let level = || {
+                    let down = -ray.direction.y;
+                    (down > 1e-3).then(|| ray.get_point((ray.origin.y - feet.y) / down)).filter(|p| p.distance(feet) < 500.0)
+                };
+                if let Some(at) = trace.floor_hit(ray).map(|d| ray.get_point(d)).or_else(level) {
+                    if let Some(facing) = facing_toward(t.held.from.pos, bevy_to_wow(at)) {
+                        t.facing = facing;
+                    }
+                }
             }
             if ground {
                 let feet = wow_to_bevy(t.held.from.pos);
@@ -557,8 +572,7 @@ pub fn input(
                     )),
                 }
             }
-            // Right turns clockwise seen from above (the facing goes down).
-            let mut facing = t.held.from.orientation - t.dx * TURN_RATE;
+            let mut facing = t.facing;
             if shift {
                 facing = (facing / SNAP).round() * SNAP;
             }
@@ -706,90 +720,67 @@ fn begin_grab(
     }
 }
 
-/// The facing line and the hint by the cursor, while the tool is busy.
-fn overlay(
-    mut contexts: EguiContexts,
-    edit: Res<SpawnEdit>,
-    store: Res<SpawnStore>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cams: Query<(&Camera, &GlobalTransform), With<WorldCamera>>,
-) -> Result {
-    let (held, hint) = match &edit.mode {
+/// The spawn the tool has in hand, and the keys that work on it now.
+fn in_hand(mode: &Mode) -> Option<(SpawnKind, u32, &'static str)> {
+    Some(match mode {
         Mode::Place(p) => (
-            Held {
-                kind: p.kind,
-                guid: 0,
-                from: Placement {
-                    pos: [0.0; 3],
-                    orientation: 0.0,
-                    rotation: None,
-                },
-            },
+            p.kind,
+            0,
             "Click to add · Shift+click: add and keep going · Alt + mouse: height · B: ground · Esc or right-click: stop",
         ),
         Mode::Grab(g) => (
-            g.held,
+            g.held.kind,
+            g.held.guid,
             "Click or Enter to drop · Alt + mouse: height · B: ground · Esc or right-click: put back",
         ),
         Mode::Turn(t) => (
-            t.held,
-            "Move left/right · Shift: 15° steps · B: ground · Click or Enter to apply · Esc or right-click: put back",
+            t.held.kind,
+            t.held.guid,
+            "It faces the cursor · Shift: 15° steps · B: ground · Click or Enter to apply · Esc or right-click: put back",
         ),
-        _ => return Ok(()),
-    };
-    let Some(s) = store
-        .index_of(held.kind, held.guid)
-        .and_then(|i| store.spawns.get(i))
-    else {
-        return Ok(());
-    };
-    let Ok((camera, cam_xf)) = cams.single() else {
-        return Ok(());
-    };
-    let ctx = contexts.ctx_mut()?.clone();
-    let painter = ctx.layer_painter(egui::LayerId::new(
-        egui::Order::Background,
-        egui::Id::new("forge_spawn_edit_overlay"),
-    ));
+        Mode::Idle => return None,
+    })
+}
+
+impl SpawnEdit {
+    /// While the tool is busy: where the spawn in hand is (or faces) and the keys that work
+    /// now, for the page's hint.
+    pub fn hint(&self, store: &SpawnStore) -> Option<(String, &'static str)> {
+        let (kind, guid, keys) = in_hand(&self.mode)?;
+        let s = store.index_of(kind, guid).and_then(|i| store.spawns.get(i))?;
+        let [x, y, z] = s.pos;
+        let readout = match self.mode {
+            Mode::Turn(_) => format!("facing {:.3} ({:.1}°)", s.orientation, s.orientation.to_degrees()),
+            _ => format!("{x:.2} {y:.2} {z:.2}"),
+        };
+        Some((readout, keys))
+    }
+}
+
+const FACING_COLOUR: Color = Color::srgb(1.0, 0.82, 0.31);
+
+/// The facing line, while the tool is busy: drawn in the world, from the feet of the spawn
+/// in hand to a little past its ring, with a ring at its feet and a dot at the tip.
+fn facing_line(edit: Res<SpawnEdit>, store: Res<SpawnStore>, mut gizmos: Gizmos) {
+    let Some((kind, guid, _)) = in_hand(&edit.mode) else { return };
+    let Some(i) = store.index_of(kind, guid) else { return };
+    let Some(s) = store.spawns.get(i) else { return };
     let feet = wow_to_bevy(s.pos) + Vec3::Y * 0.05;
     // WoW facing o points along (cos o, sin o) in WoW x, y: (−sin o, 0, −cos o) in Bevy.
-    let length = store
-        .index_of(held.kind, held.guid)
-        .and_then(|i| store.rings.get(i).copied())
-        .unwrap_or(1.0)
-        + 1.5;
+    let length = store.rings.get(i).copied().unwrap_or(1.0) + 1.5;
     let tip = feet + Vec3::new(-s.orientation.sin(), 0.0, -s.orientation.cos()) * length;
-    let to_screen = |p: Vec3| {
-        camera
-            .world_to_viewport(cam_xf, p)
-            .ok()
-            .map(|v| egui::pos2(v.x, v.y))
-    };
-    let colour = egui::Color32::from_rgb(255, 210, 80);
-    if let (Some(a), Some(b)) = (to_screen(feet), to_screen(tip)) {
-        painter.line_segment([a, b], egui::Stroke::new(2.0_f32, colour));
-        painter.circle_filled(b, 3.5, colour);
-        painter.circle_stroke(a, 4.0, egui::Stroke::new(1.5_f32, colour));
-    }
-    let [x, y, z] = s.pos;
-    let readout = match edit.mode {
-        Mode::Turn(_) => format!(
-            "facing {:.3} ({:.1}°)",
-            s.orientation,
-            s.orientation.to_degrees()
-        ),
-        _ => format!("{x:.2} {y:.2} {z:.2}"),
-    };
-    if let Some(c) = windows.single().ok().and_then(|w| w.cursor_position()) {
-        let at = egui::pos2(c.x + 18.0, c.y + 14.0);
-        let font = egui::FontId::proportional(13.0);
-        let text = format!("{readout}\n{hint}");
-        let galley = painter.layout_no_wrap(text, font, egui::Color32::WHITE);
-        let rect = egui::Rect::from_min_size(at, galley.size()).expand(4.0);
-        painter.rect_filled(rect, 3.0, egui::Color32::from_black_alpha(170));
-        painter.galley(at, galley, egui::Color32::WHITE);
-    }
-    Ok(())
+    let flat = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+    gizmos.line(feet, tip, FACING_COLOUR);
+    gizmos.circle(Isometry3d::new(feet, flat), 0.18, FACING_COLOUR);
+    gizmos.sphere(Isometry3d::from_translation(tip), 0.09, FACING_COLOUR);
+}
+
+/// The facing line shows through what stands in front of it (it is a tool's mark, not part
+/// of the world), a little thicker than a hairline.
+fn line_style(mut store: ResMut<GizmoConfigStore>) {
+    let (config, _) = store.config_mut::<DefaultGizmoConfigGroup>();
+    config.depth_bias = -1.0;
+    config.line.width = 3.0;
 }
 
 #[cfg(test)]
@@ -806,6 +797,19 @@ mod tests {
         let d = a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f32::max);
         let e = a.iter().zip(b).map(|(x, y)| (x + y).abs()).fold(0.0, f32::max);
         d < 1e-5 || e < 1e-5
+    }
+
+    #[test]
+    fn a_turn_faces_the_point_under_the_cursor() {
+        let at = [10.0, 20.0, 5.0];
+        // North is +x (facing 0), west is +y (a quarter turn counter-clockwise).
+        assert!(facing_toward(at, [15.0, 20.0, 0.0]).unwrap().abs() < 1e-5);
+        assert!((facing_toward(at, [10.0, 25.0, 9.0]).unwrap() - PI / 2.0).abs() < 1e-5);
+        assert!((facing_toward(at, [5.0, 20.0, 5.0]).unwrap() - PI).abs() < 1e-5);
+        // East, as a facing between 0 and 2π.
+        assert!((facing_toward(at, [10.0, 15.0, 5.0]).unwrap() - 1.5 * PI).abs() < 1e-5);
+        // On top of it: no jump.
+        assert!(facing_toward(at, [10.1, 20.1, 5.0]).is_none());
     }
 
     #[test]

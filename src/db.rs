@@ -14,13 +14,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use bevy::prelude::*;
 use mysql::prelude::Queryable;
-use mysql::{Conn, OptsBuilder};
+use mysql::Conn;
 
-use crate::config::{DatabaseConfig, ForgeConfig};
+use crate::config::DatabaseConfig;
 use crate::edits;
 use crate::history::{q, EntrySummary, History, HistoryError};
 use crate::publish::PendingInfo;
@@ -119,7 +118,8 @@ pub enum DbCommand {
         generation: u64,
     },
     /// Create the sandbox, or rebuild it from the real data (replaying the history on top).
-    BuildSandbox,
+    /// `fresh` = start over: clear the history first.
+    BuildSandbox { fresh: bool },
     /// Delete spawns (and everything hanging off them) from the sandbox.
     Delete {
         kind: SpawnKind,
@@ -160,6 +160,9 @@ pub enum DbCommand {
     ItemDrops(Vec<u32>),
     /// Add a quest from the New quest wizard to the sandbox.
     AddQuest(Box<crate::quests::NewQuest>),
+    /// What deleting this quest would do ([`crate::quest_delete::plan`]).
+    PlanQuestDelete(u32),
+    DeleteQuest(u32),
     /// Read every creature's summary, for the creature editor.
     LoadCreatureCatalog,
     /// Read one creature with its rows.
@@ -216,6 +219,8 @@ pub enum DbCommand {
     DeleteGo { entry: u32, with_lists: bool },
     /// Read every item's summary and the display icons, for the item editor.
     LoadItemCatalog,
+    /// Read every item's summary again (not the icons), after the history moved.
+    ReloadItemCatalog,
     /// Read one item with its rows and where it comes from.
     LoadItem(u32),
     /// Save an edited item to the sandbox.
@@ -336,6 +341,10 @@ pub enum DbEvent {
     Templates(Arc<Vec<TemplateEntry>>),
     /// The answer to [`DbCommand::AddQuest`]: the new quest's id, or why not.
     QuestAdded(Result<u32, String>),
+    /// The answer to [`DbCommand::PlanQuestDelete`].
+    QuestDeletePlan(Result<Box<crate::creature_delete::DeletePlan>, String>),
+    /// The answer to [`DbCommand::DeleteQuest`]: the quest's id, or why not.
+    QuestDeleted(Result<u32, String>),
     CreatureCatalog(Arc<Vec<crate::creatures::CreatureSummary>>),
     /// The answer to [`DbCommand::LoadCreature`] (or the reload after a save).
     Creature(Result<Box<crate::creatures::CreatureRecord>, String>),
@@ -487,7 +496,7 @@ pub struct Db {
     /// Every quest (effective rows) and item name; empty until the quest editor asks.
     pub quests: Arc<Vec<QuestSummary>>,
     pub items: Arc<Vec<(u32, String)>>,
-    /// The last quest read, taken by [`crate::quest_editor`].
+    /// The last quest read, taken by the quest editor (`web/quest.rs`).
     pub quest: Option<Result<Box<QuestRecord>, String>>,
     /// Whether the last quest save was written, taken with the re-read that follows it.
     pub quest_saved: Option<bool>,
@@ -498,6 +507,8 @@ pub struct Db {
     pub next_quest: Option<u32>,
     pub item_drops: Option<Vec<crate::quests::DropSource>>,
     pub quest_added: Option<Result<u32, String>>,
+    pub quest_delete_plan: Option<Result<Box<crate::creature_delete::DeletePlan>, String>>,
+    pub quest_deleted: Option<Result<u32, String>>,
     /// Every creature (effective rows); empty until the creature editor asks.
     pub creatures: Arc<Vec<crate::creatures::CreatureSummary>>,
     /// The last creature read, taken by [`crate::creature_editor`].
@@ -608,10 +619,11 @@ impl Db {
         self.is_connected() && matches!(self.sandbox, SandboxState::Ready { .. })
     }
 
-    pub fn build_sandbox(&mut self) {
+    /// Build the sandbox again from the real data; `fresh` forgets the history first.
+    pub fn build_sandbox(&mut self, fresh: bool) {
         self.sandbox = SandboxState::Building;
         self.progress = None;
-        let _ = self.tx.send(DbCommand::BuildSandbox);
+        let _ = self.tx.send(DbCommand::BuildSandbox { fresh });
     }
 
     pub fn delete(&self, kind: SpawnKind, guids: Vec<u32>, label: String) {
@@ -721,6 +733,11 @@ impl Db {
         self.list_names.clone().unwrap_or_default()
     }
 
+    /// Whether the names of shared lists have come (after [`Db::list_names`] asked).
+    pub fn list_names_ready(&self) -> bool {
+        self.list_names.is_some()
+    }
+
     /// Name a shared list (empty: no name); the names are sent again.
     pub fn set_list_name(&mut self, kind: &'static str, id: u32, name: String) {
         let _ = self.tx.send(DbCommand::SetListName(kind, id, name));
@@ -809,6 +826,17 @@ impl Db {
         let _ = self.tx.send(DbCommand::AddGo(Box::new(ng)));
     }
 
+    pub fn plan_quest_delete(&mut self, entry: u32) {
+        self.quest_delete_plan = None;
+        let _ = self.tx.send(DbCommand::PlanQuestDelete(entry));
+    }
+
+    pub fn delete_quest(&mut self, entry: u32) {
+        self.quest_busy = true;
+        self.quest_deleted = None;
+        let _ = self.tx.send(DbCommand::DeleteQuest(entry));
+    }
+
     pub fn plan_go_delete(&mut self, entry: u32) {
         self.go_delete_plan = None;
         let _ = self.tx.send(DbCommand::PlanGoDelete(entry));
@@ -822,6 +850,10 @@ impl Db {
 
     pub fn load_item_catalog(&self) {
         let _ = self.tx.send(DbCommand::LoadItemCatalog);
+    }
+
+    pub fn reload_item_catalog(&self) {
+        let _ = self.tx.send(DbCommand::ReloadItemCatalog);
     }
 
     pub fn load_item(&mut self, entry: u32) {
@@ -1057,6 +1089,8 @@ impl Plugin for DbPlugin {
             next_quest: None,
             item_drops: None,
             quest_added: None,
+            quest_delete_plan: None,
+            quest_deleted: None,
             creatures: Arc::new(Vec::new()),
             creature: None,
             creature_saved: None,
@@ -1118,16 +1152,7 @@ impl Plugin for DbPlugin {
         .add_message::<SpawnsLoaded>()
         .add_message::<DbConnected>()
         .add_message::<SpawnsEdited>()
-        .add_systems(Startup, auto_connect)
         .add_systems(PreUpdate, drain_events);
-    }
-}
-
-fn auto_connect(mut db: ResMut<Db>, cfg: Res<ForgeConfig>, setup: Option<Res<SandboxSetup>>) {
-    db.setup = setup.map(|s| s.clone());
-    db.sql_folder = Some(cfg.publish_sql_dir());
-    if cfg.config.database.auto_connect {
-        db.connect(cfg.effective_db());
     }
 }
 
@@ -1226,6 +1251,11 @@ fn drain_events(
             DbEvent::LootStats(l) => db.loot_stats = Some(l),
             DbEvent::FoundSpawn(f) => db.found_spawn = Some(f),
             DbEvent::Templates(t) => db.templates = t,
+            DbEvent::QuestDeletePlan(p) => db.quest_delete_plan = Some(p),
+            DbEvent::QuestDeleted(r) => {
+                db.quest_busy = false;
+                db.quest_deleted = Some(r);
+            }
             DbEvent::QuestAdded(r) => {
                 db.quest_busy = false;
                 db.quest_added = Some(r);
@@ -1425,12 +1455,12 @@ fn worker(rx: Receiver<DbCommand>, tx: Sender<DbEvent>) {
                     }
                 }
             }
-            DbCommand::BuildSandbox => {
+            DbCommand::BuildSandbox { fresh } => {
                 let Some(s) = session.as_mut() else {
                     let _ = tx.send(DbEvent::Notice("Connect to the database first.".into()));
                     continue;
                 };
-                if let Err(e) = build_sandbox(s, &tx) {
+                if let Err(e) = build_sandbox(s, &tx, fresh) {
                     let _ = tx.send(DbEvent::Notice(format!("Building the sandbox failed: {e}")));
                     // A failed build leaves no usable sandbox; forge keeps showing the real data.
                     s.history = None;
@@ -1798,6 +1828,10 @@ fn worker(rx: Receiver<DbCommand>, tx: Sender<DbEvent>) {
                 let Some(s) = session.as_mut() else { continue };
                 send_item_catalog(s, &tx, true);
             }
+            DbCommand::ReloadItemCatalog => {
+                let Some(s) = session.as_mut() else { continue };
+                send_item_catalog(s, &tx, false);
+            }
             DbCommand::LoadItem(entry) => {
                 let Some(s) = session.as_mut() else { continue };
                 let world = read_db(s);
@@ -1903,7 +1937,7 @@ fn worker(rx: Receiver<DbCommand>, tx: Sender<DbEvent>) {
             DbCommand::SaveDisplay { before, after, how, label } => {
                 let Some(s) = session.as_mut() else { continue };
                 let said = match s.history.as_mut() {
-                    None => Err("Create the sandbox first (Server › Sandbox…).".to_string()),
+                    None => Err("The sandbox isn't ready (Settings › Sandbox).".to_string()),
                     Some(h) => crate::displays::save_as(
                         &mut s.conn,
                         h,
@@ -1958,7 +1992,7 @@ fn worker(rx: Receiver<DbCommand>, tx: Sender<DbEvent>) {
                 let Some(s) = session.as_mut() else { continue };
                 let patch = s.patch;
                 let said = match s.history.as_mut() {
-                    None => Err("Create the sandbox first (Server › Sandbox…).".to_string()),
+                    None => Err("The sandbox isn't ready (Settings › Sandbox).".to_string()),
                     Some(h) => crate::displays::new_display(
                         &mut s.conn,
                         h,
@@ -2118,16 +2152,28 @@ fn worker(rx: Receiver<DbCommand>, tx: Sender<DbEvent>) {
                         reload: false,
                         message: format!("{label}."),
                     });
-                    let world = read_db(s);
-                    if let (Ok(quests), Ok(items)) = (
-                        crate::quests::list(&mut s.conn, &world, s.patch),
-                        crate::quests::item_names(&mut s.conn, &world, s.patch),
-                    ) {
-                        let _ = tx.send(DbEvent::QuestCatalog {
-                            quests: Arc::new(quests),
-                            items: Arc::new(items),
-                        });
-                    }
+                    send_quest_catalog(s, &tx);
+                }
+                send_history(s, &tx);
+            }
+            DbCommand::PlanQuestDelete(entry) => {
+                let Some(s) = session.as_mut() else { continue };
+                let world = read_db(s);
+                let chars = s.setup.characters_db.clone();
+                let p = crate::quest_delete::plan(&mut s.conn, &world, Some(&chars), s.patch, entry)
+                    .map(Box::new)
+                    .map_err(|e| e.to_string());
+                let _ = tx.send(DbEvent::QuestDeletePlan(p));
+            }
+            DbCommand::DeleteQuest(entry) => {
+                let Some(s) = session.as_mut() else { continue };
+                let said = delete_quest(s, entry);
+                let ok = said.as_ref().ok().cloned();
+                let _ = tx.send(DbEvent::QuestDeleted(said.map(|_| entry)));
+                if let Some(label) = ok {
+                    let _ = tx.send(DbEvent::Notice(format!("{label}.")));
+                    // Items that started it start nothing now: both catalogs name them.
+                    send_quest_catalog(s, &tx);
                 }
                 send_history(s, &tx);
             }
@@ -2241,7 +2287,7 @@ fn worker(rx: Receiver<DbCommand>, tx: Sender<DbEvent>) {
 /// Publish's history, writing to the real world database and `sql_folder`.
 fn real_history(s: &Session, sql_folder: &std::path::Path) -> Result<History, String> {
     if s.history.is_none() {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     }
     History::for_publish(
         &s.setup.meta_db,
@@ -2257,7 +2303,7 @@ fn send_pending(s: &mut Session, tx: &Sender<DbEvent>) {
     let result = (|| {
         let mut real = real_history(s, &s.setup.sql_folder)?;
         let Some(sandbox) = s.history.as_mut() else {
-            return Err("Create the sandbox first (Server › Sandbox…).".to_string());
+            return Err("The sandbox isn't ready (Settings › Sandbox).".to_string());
         };
         let (creatures, gameobjects) = (&s.creatures, &s.gameobjects);
         let names = |kind: SpawnKind, entry: u32| match kind {
@@ -2293,7 +2339,7 @@ fn publish(
 ) -> Result<String, String> {
     let mut real = real_history(s, sql_folder)?;
     let Some(sandbox) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let (creatures, gameobjects) = (&s.creatures, &s.gameobjects);
     let names = |kind: SpawnKind, entry: u32| match kind {
@@ -2332,7 +2378,7 @@ fn send_history(s: &mut Session, tx: &Sender<DbEvent>) {
 /// Delete spawns through the history; returns the number of rows removed.
 fn delete(s: &mut Session, kind: SpawnKind, guids: &[u32], label: &str) -> Result<usize, String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let items =
@@ -2372,7 +2418,7 @@ fn save_quest(
     label: &str,
 ) -> Result<usize, String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let items = crate::quests::save_items(h, &mut s.conn, before, after, starters)
         .map_err(|e| e.to_string())?;
@@ -2414,7 +2460,7 @@ fn save_creature(
     label: &str,
 ) -> Result<usize, String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let mut items = Vec::new();
@@ -2454,7 +2500,7 @@ fn add_creature(
     label: &str,
 ) -> Result<(), String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let items = crate::creatures::new_creature(&mut s.conn, &world, &s.source_db, nc)
@@ -2475,7 +2521,7 @@ fn save_go(
     label: &str,
 ) -> Result<usize, String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let mut after = after.clone();
@@ -2508,7 +2554,7 @@ fn save_go(
 /// label and the shared lists it kept.
 fn delete_creature(s: &mut Session, entry: u32, with_lists: bool) -> Result<(String, Vec<String>), String> {
     let Some(h) = s.history.as_ref() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let plan = crate::creature_delete::plan(&mut s.conn, &world, &s.setup.meta_db, s.patch, entry)
@@ -2530,11 +2576,36 @@ fn delete_creature(s: &mut Session, entry: u32, with_lists: bool) -> Result<(Str
     Ok((label, kept))
 }
 
+/// The quest list and item names again (a quest was added or deleted).
+fn send_quest_catalog(s: &mut Session, tx: &Sender<DbEvent>) {
+    let world = read_db(s);
+    if let (Ok(quests), Ok(items)) = (
+        crate::quests::list(&mut s.conn, &world, s.patch),
+        crate::quests::item_names(&mut s.conn, &world, s.patch),
+    ) {
+        let _ = tx.send(DbEvent::QuestCatalog { quests: Arc::new(quests), items: Arc::new(items) });
+    }
+}
+
+/// Delete a quest through the history (the plan read again now); returns the entry's label.
+fn delete_quest(s: &mut Session, entry: u32) -> Result<String, String> {
+    let Some(h) = s.history.as_ref() else {
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
+    };
+    let world = h.world().to_string();
+    let plan = crate::quest_delete::plan(&mut s.conn, &world, None, s.patch, entry).map_err(|e| e.to_string())?;
+    let items = crate::quest_delete::items(&mut s.conn, &world, &plan).map_err(|e| e.to_string())?;
+    let label = format!("Delete quest {} ({entry})", plan.name.trim());
+    let h = s.history.as_mut().expect("checked above");
+    h.record(&mut s.conn, &label, None, &items).map_err(|e| e.to_string())?;
+    Ok(label)
+}
+
 /// Delete a gameobject through the history (the plan read again now); returns the entry's
 /// label and the shared lists it kept.
 fn delete_go(s: &mut Session, entry: u32, with_lists: bool) -> Result<(String, Vec<String>), String> {
     let Some(h) = s.history.as_ref() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let plan = crate::go_delete::plan(&mut s.conn, &world, &s.setup.meta_db, s.patch, entry)
@@ -2560,7 +2631,7 @@ fn delete_go(s: &mut Session, entry: u32, with_lists: bool) -> Result<(String, V
 /// and the shared lists it kept. Lock keys are the editor's check (Lock.dbc).
 fn delete_item(s: &mut Session, entry: u32, with_lists: bool) -> Result<(String, Vec<String>), String> {
     let Some(h) = s.history.as_ref() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let plan = crate::item_delete::plan(&mut s.conn, &world, &s.setup.meta_db, None, s.patch, entry)
@@ -2584,7 +2655,7 @@ fn delete_item(s: &mut Session, entry: u32, with_lists: bool) -> Result<(String,
 
 fn add_go(s: &mut Session, ng: &crate::gameobjects::NewGo, label: &str) -> Result<(), String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let items = crate::gameobjects::new_gameobject(&mut s.conn, &world, &s.source_db, ng)
@@ -2605,7 +2676,7 @@ fn save_item(
     label: &str,
 ) -> Result<usize, String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let mut after = after.clone();
@@ -2636,7 +2707,7 @@ fn save_item(
 /// Add an item from the wizard through the history.
 fn add_item(s: &mut Session, ni: &crate::items::NewItem, label: &str) -> Result<(), String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let items = crate::items::new_item(&mut s.conn, &world, &s.source_db, ni).map_err(|e| e.to_string())?;
@@ -2850,7 +2921,7 @@ fn template_changed(
 /// Add a quest from the wizard through the history.
 fn add_quest(s: &mut Session, nq: &crate::quests::NewQuest, label: &str) -> Result<(), String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let items = crate::quests::new_quest(&mut s.conn, &world, &s.source_db, s.patch, nq)
@@ -2879,7 +2950,7 @@ fn move_spawn(
     label: &str,
 ) -> Result<usize, String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let world = h.world().to_string();
     let items = edits::move_spawn(&mut s.conn, &world, kind, guid, to, with_path)
@@ -3094,7 +3165,7 @@ fn prepare_test_realm(
 ) -> Result<RealmRow, PrepError> {
     if s.history.is_none() {
         return Err(PrepError::Failed(
-            "Create the sandbox first (Server › Sandbox…).".into(),
+            "The sandbox isn't ready (Settings › Sandbox).".into(),
         ));
     }
     let name = s.setup.test_realm.clone();
@@ -3157,25 +3228,8 @@ fn connect(
     setup: SandboxSetup,
     tx: &Sender<DbEvent>,
 ) -> Result<Session, String> {
-    let opts = OptsBuilder::new()
-        .ip_or_hostname(Some(cfg.host.clone()))
-        .tcp_port(cfg.port)
-        .user(Some(cfg.user.clone()))
-        .pass(Some(cfg.password.clone()))
-        .tcp_connect_timeout(Some(Duration::from_secs(5)));
-    let mut conn = Conn::new(opts).map_err(|e| {
-        format!(
-            "can't log in as forge's MySQL user `{}` at {}:{}: {e}. forge needs its own user; \
-             see [sandbox] db_user in forge.toml.",
-            cfg.user, cfg.host, cfg.port
-        )
-    })?;
-    History::ensure_schema(&mut conn, &setup.meta_db).map_err(|e| {
-        format!(
-            "forge's MySQL user `{}` can't use `{}`: {e}. It needs ALL PRIVILEGES on forge_%.",
-            cfg.user, setup.meta_db
-        )
-    })?;
+    let mut conn = sandbox::login(cfg)?;
+    sandbox::ensure_meta(&mut conn, cfg, &setup)?;
     let built = sandbox::built_at(&mut conn, &setup.meta_db, &setup.world_db)?;
     let ready = built.is_some() && sandbox::folder_ready(&setup);
     let mut s = Session {
@@ -3332,7 +3386,7 @@ fn add_spawn(
     at: &edits::Placement,
 ) -> Result<u32, String> {
     let Some(h) = s.history.as_mut() else {
-        return Err("Create the sandbox first (Server › Sandbox…).".into());
+        return Err("The sandbox isn't ready (Settings › Sandbox).".into());
     };
     let movement_type = match kind {
         SpawnKind::Creature => s
@@ -3374,7 +3428,7 @@ fn add_spawn(
 
 /// Create or rebuild the sandbox: copy the world database, link the data folders, replay the
 /// history, then read from the sandbox.
-fn build_sandbox(s: &mut Session, tx: &Sender<DbEvent>) -> Result<(), String> {
+fn build_sandbox(s: &mut Session, tx: &Sender<DbEvent>, fresh: bool) -> Result<(), String> {
     let setup = s.setup.clone();
     sandbox::check_root(&setup)?;
     let _ = tx.send(DbEvent::Sandbox(SandboxState::Building));
@@ -3383,18 +3437,10 @@ fn build_sandbox(s: &mut Session, tx: &Sender<DbEvent>) -> Result<(), String> {
     s.conn
         .query_drop(format!("USE {}", q(&s.source_db)))
         .map_err(|e| e.to_string())?;
-    sandbox::mark_building(&mut s.conn, &setup.meta_db, &s.source_db, &setup.world_db)?;
-    let send = |p: Progress| {
+    let source = s.source_db.clone();
+    let (h, made, skipped) = sandbox::build(&mut s.conn, &source, &setup, fresh, |p: Progress| {
         let _ = tx.send(DbEvent::Progress(p));
-    };
-    sandbox::clone_db(&mut s.conn, &s.source_db, &setup.world_db, send)?;
-    sandbox::build_folder(&setup, send)?;
-    let mut h =
-        History::new(&setup.meta_db, &setup.world_db, &setup.root).map_err(|e| e.to_string())?;
-    let (made, skipped) = h
-        .replay(&mut s.conn)
-        .map_err(|e| format!("replaying the history: {e}"))?;
-    sandbox::mark_built(&mut s.conn, &setup.meta_db, &s.source_db, &setup.world_db)?;
+    })?;
     s.history = Some(h);
     use_db(s, &setup.world_db)?;
     let built =
@@ -3402,6 +3448,9 @@ fn build_sandbox(s: &mut Session, tx: &Sender<DbEvent>) -> Result<(), String> {
     let _ = tx.send(DbEvent::Sandbox(SandboxState::Ready { built }));
     let mut msg =
         "The sandbox is ready: forge now reads and edits it, never the real server.".to_string();
+    if fresh {
+        msg.push_str(" Started over: the history is empty.");
+    }
     if made > 0 {
         msg.push_str(&format!(
             " {made} change(s) from the history were made again."

@@ -1,14 +1,19 @@
 //! The loading screen, the game's own (benilla's `loading_screen.rs`): the map's art from
 //! `Map.dbc` → `LoadingScreens.dbc`, drawn 4:3 and centred with black bars, under the 1.12 bar
-//! (`Loading-BarBorder`/`Loading-BarFill` at the reference's fractions).
+//! (`Loading-BarBorder`/`Loading-BarFill` at the reference's fractions). The page draws it
+//! (`ui/src/shell/loading.tsx`, topic `loading`; the pictures come through
+//! [`crate::web`]'s `/tex`); forge decides when it is up, and keeps a black cover of its own
+//! under the page meanwhile.
 //!
 //! It covers startup, map changes and far jumps ([`Loading::raise`] from [`crate::nav`]), and
 //! takes all input while up. It clears once the scene around the eye is presentable, a jump that
 //! is landing on the ground has landed, the map's spawns are in and the nearby models are placed,
 //! for a few frames running; or after [`TIMEOUT`] regardless.
 
+use bevy::camera::visibility::RenderLayers;
+use bevy::camera::CameraOutputMode;
 use bevy::prelude::*;
-use bevy_egui::{egui, EguiContexts, EguiTextureHandle};
+use bevy::render::render_resource::BlendState;
 
 use benilla_assets::{AssetSet, LockRecover, MapCatalogRes, WorldAssets};
 use benilla_formats::{load_loading_screens, LoadingScreenCatalog};
@@ -23,8 +28,8 @@ pub struct LoadingPlugin;
 impl Plugin for LoadingPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Loading>()
-            .add_systems(Startup, load_art.after(AssetSet::Open))
-            .add_systems(Update, clear_when_ready.after(crate::models::ModelsSet));
+            .add_systems(Startup, (load_art.after(AssetSet::Open), spawn_cover))
+            .add_systems(Update, (clear_when_ready.after(crate::models::ModelsSet), show_cover, tell_page).chain());
     }
 }
 
@@ -35,20 +40,13 @@ const TIMEOUT: f64 = 30.0;
 /// Consecutive ready frames before the clear, against a one-frame ready reading after a jump.
 const READY_FRAMES: u32 = 3;
 
-// The bar, as viewport fractions of the 4:3 picture, `bottom` measured up from its bottom edge.
-const BORDER_LEFT: f32 = 0.200;
-const BORDER_WIDTH: f32 = 0.600;
-const BORDER_BOTTOM: f32 = 0.050;
-const BORDER_HEIGHT: f32 = 0.050;
-const FILL_LEFT: f32 = 0.2375;
-const FILL_BOTTOM: f32 = 0.0625;
-const FILL_HEIGHT: f32 = 0.025;
-const FILL_MAX_WIDTH: f32 = 0.525;
-
 /// Whether the screen is up, and since when (seconds of real time).
 #[derive(Resource)]
 pub struct Loading {
     pub active: bool,
+    /// forge is waiting on its start menu ([`crate::setup`]): there is no world to load yet,
+    /// so the screen is down and only the black cover is up, under the page.
+    pub held: bool,
     since: Option<f64>,
     ready_frames: u32,
 }
@@ -58,6 +56,7 @@ impl Default for Loading {
     fn default() -> Self {
         Self {
             active: true,
+            held: false,
             since: None,
             ready_frames: 0,
         }
@@ -65,34 +64,35 @@ impl Default for Loading {
 }
 
 impl Loading {
-    /// Put the screen up for a new load.
+    /// Waiting on the start menu: nothing loads until [`Loading::start`].
+    pub fn held() -> Self {
+        Self { active: false, held: true, ..Default::default() }
+    }
+
+    /// The start menu is done: the first load begins.
+    pub fn start(&mut self) {
+        self.held = false;
+        self.raise();
+    }
+
+    /// Put the screen up for a new load (not while forge waits on its start menu).
     pub fn raise(&mut self) {
+        if self.held {
+            return;
+        }
         self.active = true;
         self.since = None;
         self.ready_frames = 0;
     }
 }
 
-/// `LoadingScreens.dbc` and the bar's two textures.
+/// `LoadingScreens.dbc`.
 #[derive(Resource)]
 pub struct LoadingArt {
     catalog: Option<LoadingScreenCatalog>,
-    border: Handle<Image>,
-    fill: Handle<Image>,
-    /// The current backdrop: the map it is for and its image.
-    backdrop: Option<(u32, Option<Handle<Image>>)>,
 }
 
-/// An MPQ path as an asset URL.
-fn mpq_url(path: &str) -> String {
-    format!("mpq://{}", path.replace('\\', "/"))
-}
-
-fn load_art(
-    mut commands: Commands,
-    world_assets: Option<Res<WorldAssets>>,
-    server: Res<AssetServer>,
-) {
+fn load_art(mut commands: Commands, world_assets: Option<Res<WorldAssets>>) {
     let catalog = world_assets.and_then(|w| {
         let mut chain = w.chain.lock_recover();
         load_loading_screens(&mut chain)
@@ -101,14 +101,7 @@ fn load_art(
             })
             .ok()
     });
-    commands.insert_resource(LoadingArt {
-        catalog,
-        border: server.load(mpq_url(
-            "Interface\\Glues\\LoadingBar\\Loading-BarBorder.blp",
-        )),
-        fill: server.load(mpq_url("Interface\\Glues\\LoadingBar\\Loading-BarFill.blp")),
-        backdrop: None,
-    });
+    commands.insert_resource(LoadingArt { catalog });
 }
 
 /// Clear the screen once everything around the eye is in.
@@ -148,90 +141,85 @@ fn clear_when_ready(
     }
 }
 
-/// Draw the screen over everything, on the editor's egui pass.
-pub fn draw_loading(
-    mut contexts: EguiContexts,
+/// The picture the page shows for `map`: its `Map.dbc` → `LoadingScreens.dbc` art, as the
+/// MPQs name it.
+fn art_path(art: &LoadingArt, maps: Option<&MapCatalogRes>, map: u32) -> Option<String> {
+    let id = maps?.0.loading_screen_id(map)?;
+    art.catalog.as_ref()?.path(id).map(|p| p.replace('\\', "/"))
+}
+
+/// Tell the page: topic `loading` = `{active, art, fraction}` (the page draws the screen).
+fn tell_page(
+    mut topics: Local<crate::web::Topics>,
     loading: Res<Loading>,
-    art: Option<ResMut<LoadingArt>>,
+    art: Option<Res<LoadingArt>>,
     maps: Option<Res<MapCatalogRes>>,
     current: Option<Res<CurrentMap>>,
     progress: Option<Res<WorldLoadProgress>>,
-    server: Res<AssetServer>,
-) -> Result {
-    if !loading.active {
-        return Ok(());
-    }
-    let Some(mut art) = art else { return Ok(()) };
-    let map = current.map(|c| c.0).unwrap_or(0);
-    // The map's backdrop, looked up once per map.
-    if art.backdrop.as_ref().is_none_or(|(m, _)| *m != map) {
-        let image = maps
-            .as_ref()
-            .and_then(|m| m.0.loading_screen_id(map))
-            .and_then(|id| art.catalog.as_ref()?.path(id).map(mpq_url))
-            .map(|url| server.load::<Image>(url));
-        art.backdrop = Some((map, image));
-    }
-    let backdrop = art.backdrop.as_ref().and_then(|(_, h)| h.clone());
-    let backdrop = backdrop.map(|h| contexts.add_image(EguiTextureHandle::Strong(h)));
-    let border = contexts.add_image(EguiTextureHandle::Strong(art.border.clone()));
-    let fill = contexts.add_image(EguiTextureHandle::Strong(art.fill.clone()));
-    let fraction = progress.map_or(0.0, |p| p.fraction()).clamp(0.0, 1.0);
-
-    let ctx = contexts.ctx_mut()?;
-    let screen = ctx.content_rect();
-    egui::Area::new(egui::Id::new("forge_loading"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(screen.min)
-        .interactable(true)
-        .show(ctx, |ui| {
-            // Swallow the pointer: nothing under the screen can be clicked.
-            ui.allocate_rect(screen, egui::Sense::click_and_drag());
-            let painter = ui.painter();
-            painter.rect_filled(screen, 0.0, egui::Color32::BLACK);
-            // The picture is authored 4:3: fit it, centred, with black bars.
-            let pic = fit_4_3(screen);
-            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            if let Some(tex) = backdrop {
-                painter.image(tex, pic, uv, egui::Color32::WHITE);
-            }
-            let frac_rect = |left: f32, bottom: f32, width: f32, height: f32| {
-                egui::Rect::from_min_size(
-                    egui::pos2(
-                        pic.min.x + left * pic.width(),
-                        pic.max.y - (bottom + height) * pic.height(),
-                    ),
-                    egui::vec2(width * pic.width(), height * pic.height()),
-                )
-            };
-            painter.image(
-                fill,
-                frac_rect(
-                    FILL_LEFT,
-                    FILL_BOTTOM,
-                    FILL_MAX_WIDTH * fraction,
-                    FILL_HEIGHT,
-                ),
-                uv,
-                egui::Color32::WHITE,
-            );
-            painter.image(
-                border,
-                frac_rect(BORDER_LEFT, BORDER_BOTTOM, BORDER_WIDTH, BORDER_HEIGHT),
-                uv,
-                egui::Color32::WHITE,
-            );
-        });
-    Ok(())
+    msgs: Res<crate::web::WebMsgs>,
+    mut out: ResMut<crate::web::WebOut>,
+) {
+    topics.begin(&msgs);
+    let value = if loading.active {
+        let map = current.map(|c| c.0).unwrap_or(0);
+        let fraction = progress.map_or(0.0, |p| p.fraction()).clamp(0.0, 1.0);
+        serde_json::json!({
+            "active": true,
+            "art": art.as_deref().and_then(|a| art_path(a, maps.as_deref(), map)),
+            // In hundredths: the bar doesn't need more, and the page isn't told every frame.
+            "fraction": (fraction * 100.0).round() / 100.0,
+        })
+    } else {
+        serde_json::json!({ "active": false })
+    };
+    topics.set(&mut out, "loading", value);
 }
 
-/// The largest centred 4:3 rectangle inside `screen`.
-fn fit_4_3(screen: egui::Rect) -> egui::Rect {
-    let (w, h) = (screen.width(), screen.height());
-    let size = if w / h > 4.0 / 3.0 {
-        egui::vec2(h * 4.0 / 3.0, h)
-    } else {
-        egui::vec2(w, w * 3.0 / 4.0)
-    };
-    egui::Rect::from_center_size(screen.center(), size)
+/// Marks the black cover.
+#[derive(Component)]
+struct Cover;
+
+/// A black cover over the world, under the page: forge's own, so the world never shows for
+/// the frames between a load starting (or ending) and the page drawing (or dropping) its
+/// loading screen, nor at startup before the page is up.
+fn spawn_cover(mut commands: Commands) {
+    let cam = commands
+        .spawn((
+            Name::new("forge loading cover camera"),
+            Camera2d,
+            bevy::render::view::Msaa::Off,
+            RenderLayers::none(),
+            Camera {
+                order: 1,
+                output_mode: CameraOutputMode::Write {
+                    blend_state: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    clear_color: ClearColorConfig::None,
+                },
+                clear_color: ClearColorConfig::Custom(Color::NONE),
+                msaa_writeback: bevy::camera::MsaaWriteback::Off,
+                ..default()
+            },
+        ))
+        .id();
+    commands.spawn((
+        Name::new("forge loading cover"),
+        Cover,
+        Node {
+            position_type: PositionType::Absolute,
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            ..default()
+        },
+        BackgroundColor(Color::BLACK),
+        UiTargetCamera(cam),
+    ));
+}
+
+fn show_cover(loading: Res<Loading>, mut cover: Query<&mut Node, With<Cover>>) {
+    let want = if loading.active || loading.held { Display::Flex } else { Display::None };
+    for mut node in &mut cover {
+        if node.display != want {
+            node.display = want;
+        }
+    }
 }

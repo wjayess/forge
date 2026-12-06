@@ -1,7 +1,7 @@
-//! The lock box: a lock (`Lock.dbc`) edited in place under a lock field, in the gameobject
-//! editor (a chest's, a door's…) and the item editor (a lockbox's). One way to open it per row,
-//! at most 8: a key item, or a lock type (Lockpicking, Herbalism, Mining, Open…) at a skill
-//! value.
+//! Locks (`Lock.dbc`) for the page's lock box (`ui/src/lists/lock.tsx`, under a gameobject's or
+//! an item's lock field): what opens each lock, who uses one, and saving one. One way to open it
+//! per row, at most 8: a key item, or a lock type (Lockpicking, Herbalism, Mining, Open…) at a
+//! skill value.
 //!
 //! Locks are a client table both sides read (VMaNGOS from its `dbc` folder), so a save writes
 //! `Lock.dbc` into forge's patch and the server's copy ([`crate::display_dbc::file_items`]), in
@@ -11,11 +11,10 @@
 
 use std::collections::HashMap;
 
-use bevy_egui::egui;
 use mysql::prelude::Queryable;
 use mysql::Conn;
 
-use crate::catalog::{Catalogs, LockCase, Lookup};
+use crate::catalog::{Catalogs, LockCase};
 use crate::dbc_table::{id_of, DbcTable};
 use crate::display_dbc::{self, LOCK};
 use crate::history::{q, History, HistoryError, Item, Row};
@@ -32,26 +31,6 @@ const SKILL: i64 = 2;
 /// Who uses a lock: (what, entry, name), e.g. ("object", 2843, "Battered Chest").
 pub type Users = Vec<(&'static str, u32, String)>;
 
-/// A lock as an editor holds it.
-#[derive(Default)]
-pub struct LockEdit {
-    /// The lock read (0 = none).
-    id: u32,
-    /// ✚ New lock was clicked: `edit` is a lock that doesn't exist yet.
-    new: bool,
-    loaded: Option<Row>,
-    edit: Option<Row>,
-    /// [`crate::db::Db::lock_gen`] when read: a changed table is read again (no edits).
-    gen: u64,
-    /// Others use it and it changed: `Some(true)` = a new lock just for this record,
-    /// `Some(false)` = change it for all.
-    pub choice: Option<bool>,
-    /// Who uses it (this record included), once read.
-    users: Option<Users>,
-    /// The lock id names no row of the table.
-    missing: bool,
-}
-
 /// What a save carries for the worker.
 #[derive(Clone, Debug)]
 pub struct LockSave {
@@ -65,308 +44,8 @@ pub struct LockSave {
     pub column: String,
 }
 
-impl LockEdit {
-    /// Read again next frame (a record loaded or reverted).
-    pub fn reset(&mut self) {
-        *self = Self::default();
-    }
-
-    pub fn dirty(&self) -> bool {
-        self.new || self.edit != self.loaded
-    }
-
-    fn others(&self, owner: (&str, u32)) -> usize {
-        self.users
-            .as_ref()
-            .map_or(0, |u| u.iter().filter(|(k, e, _)| (*k, *e) != owner).count())
-    }
-
-    fn shared_changed(&self, owner: (&str, u32)) -> bool {
-        !self.new && self.edit != self.loaded && self.others(owner) > 0
-    }
-
-    /// Why it can't be saved yet.
-    pub fn blocker(&self, owner: (&str, u32)) -> Option<String> {
-        if !self.dirty() {
-            return None;
-        }
-        let row = self.edit.as_ref()?;
-        let used = used(row);
-        if used.is_empty() {
-            return Some("Its lock needs a way to open it".into());
-        }
-        if used.iter().any(|&k| int(row, &col("Type", k)) == KEY && int(row, &col("Index", k)) == 0) {
-            return Some("Pick the lock's key item".into());
-        }
-        if self.shared_changed(owner) && self.choice.is_none() {
-            return Some("Pick whether the lock changes for everything using it".into());
-        }
-        None
-    }
-
-    /// The save, when there's one: `table`'s row `at` names the lock in `column`.
-    pub fn save(&self, table: &'static str, at: usize, column: &str) -> Option<LockSave> {
-        if !self.dirty() {
-            return None;
-        }
-        Some(LockSave {
-            row: self.edit.clone()?,
-            copy: self.new || self.choice == Some(true),
-            table,
-            at,
-            column: column.to_string(),
-        })
-    }
-
-    /// Before drawing: follow the record's lock id, read its row from the table, ask who uses
-    /// it.
-    pub fn prepare(&mut self, db: &mut crate::db::Db, id: u32) {
-        if !(self.new && id == 0) && (self.id != id || self.new || (!self.dirty() && self.gen != db.lock_gen)) {
-            self.id = id;
-            self.new = false;
-            self.choice = None;
-            self.gen = db.lock_gen;
-            self.loaded = None;
-            self.missing = false;
-            if id != 0 {
-                match &db.lock_table {
-                    Some(t) => {
-                        self.loaded = t.find(id).cloned();
-                        self.missing = self.loaded.is_none();
-                    }
-                    // Not read yet: read when it comes.
-                    None => self.gen = u64::MAX,
-                }
-            }
-            self.edit = self.loaded.clone();
-        }
-        self.users = if self.id != 0 { db.lock_users(self.id) } else { None };
-    }
-}
-
 fn col(what: &str, k: usize) -> String {
     format!("{what}{k}")
-}
-
-/// The ways in use, in order.
-fn used(row: &Row) -> Vec<usize> {
-    (0..CASES).filter(|&k| int(row, &col("Type", k)) != 0).collect()
-}
-
-/// The lock box under a lock field. `owner` = (what, entry) of the record, `name` its name;
-/// returns a key item to open in the item editor.
-pub fn lock_box(
-    ui: &mut egui::Ui,
-    ed: &mut LockEdit,
-    owner: (&'static str, u32),
-    name: &str,
-    cat: &Catalogs,
-    items: &Lookup,
-) -> Option<u32> {
-    let mut open = None;
-    if ed.id == 0 && !ed.new {
-        if ui
-            .button("✚ New lock")
-            .on_hover_text("Make a lock for it (Lockpicking to start with); it's added on Save")
-            .clicked()
-        {
-            let mut row: Row = LOCK
-                .fields
-                .iter()
-                .map(|(n, _)| (n.to_string(), mysql::Value::UInt(0)))
-                .collect();
-            set_int(&mut row, "Type0", SKILL);
-            set_int(&mut row, "Index0", first_type(cat));
-            ed.new = true;
-            ed.edit = Some(row);
-        }
-        return None;
-    }
-    if ed.missing {
-        ui.colored_label(WARN, "not in Lock.dbc");
-        return None;
-    }
-    let others = ed.others(owner);
-    let shared_changed = ed.shared_changed(owner);
-    let users = ed.users.clone();
-    let (lock_id, new) = (ed.id, ed.new);
-    let Some(row) = ed.edit.as_mut() else {
-        ui.label(egui::RichText::new("Reading the locks…").weak());
-        return None;
-    };
-    let rows = used(row);
-    let free = (0..CASES).find(|&k| int(row, &col("Type", k)) == 0);
-    let mut types: Vec<(i64, String)> = vec![(-1, "Key item".to_string())];
-    types.extend(
-        cat.lock_types
-            .all()
-            .iter()
-            .map(|(id, n)| (i64::from(*id), n.trim_end_matches(" (DND)").to_string())),
-    );
-    // The Way dropdown fits its longest name, so it never wraps.
-    let way_w = types
-        .iter()
-        .map(|(_, n)| {
-            egui::WidgetText::from(n.as_str())
-                .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button)
-                .size()
-                .x
-        })
-        .fold(0.0, f32::max)
-        + ui.spacing().icon_width
-        + ui.spacing().button_padding.x * 2.0
-        + 8.0;
-    let out = crate::listbox::list_box(
-        ui,
-        ("forge_lock", lock_id, new),
-        "Opened by",
-        "The ways to open this lock: any one of them opens it. A key item: carrying it. A lock type (Lockpicking, Herbalism, Mining, Open…): the player's skill for it must be at least the value (0 = anyone with the skill). At most 8 ways. + adds one; - removes the picked one.",
-        |ui| {
-            if new {
-                ui.label(egui::RichText::new("a new lock").weak());
-            } else {
-                ui.label(egui::RichText::new(format!("#{lock_id}")).weak());
-                crate::copy::copy_icon(ui, ("lock", lock_id), lock_id.to_string());
-                if others > 0 {
-                    let list = users.as_ref().map_or(String::new(), |u| {
-                        let mut names: Vec<String> = u
-                            .iter()
-                            .filter(|(k, e, _)| (*k, *e) != owner)
-                            .take(12)
-                            .map(|(k, e, n)| format!("{n} ({k} {e})"))
-                            .collect();
-                        if others > 12 {
-                            names.push(format!("and {} more", others - 12));
-                        }
-                        names.join("\n")
-                    });
-                    ui.label(egui::RichText::new(format!("also locks {others} other{}", if others == 1 { "" } else { "s" })).weak())
-                        .on_hover_text(list);
-                }
-            }
-        },
-        &[
-            ("Way", "A key item, or a lock type (the skill that opens it)."),
-            ("Needs", "The key item, or the skill value the lock type needs (0 = anyone with the skill)."),
-        ],
-        1,
-        rows.len(),
-        |c, i| {
-            let k = rows[i];
-            let (t, x) = (col("Type", k), col("Index", k));
-            let now = if int(row, &t) == KEY { -1 } else { int(row, &x) };
-            c.cell(|ui| {
-                let label = types
-                    .iter()
-                    .find(|(v, _)| *v == now)
-                    .map_or_else(|| format!("Lock type {now}"), |(_, n)| n.clone());
-                egui::ComboBox::from_id_salt(("forge_lock_way", lock_id, k))
-                    .selected_text(label)
-                    .width(way_w)
-                    .truncate()
-                    .height(320.0)
-                    .show_ui(ui, |ui| {
-                        for (v, n) in &types {
-                            if ui.selectable_label(*v == now, n).clicked() && *v != now {
-                                if *v == -1 {
-                                    set_int(row, &t, KEY);
-                                    set_int(row, &x, 0);
-                                } else {
-                                    set_int(row, &t, SKILL);
-                                    set_int(row, &x, *v);
-                                }
-                                set_int(row, &col("Skill", k), 0);
-                            }
-                        }
-                    });
-            });
-            c.cell(|ui| {
-                if int(row, &t) == KEY {
-                    ui.horizontal(|ui| {
-                        crate::fields::id(ui, &format!("lock_key_{lock_id}_{k}"), row, &x, items, 1);
-                        let item = int(row, &x);
-                        if item > 0 && crate::fields::edit_button(ui, "Open the key in the item editor") {
-                            open = Some(item as u32);
-                        }
-                    });
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label("skill");
-                        crate::fields::number(ui, row, &col("Skill", k), (0, 450));
-                    });
-                }
-            });
-        },
-        match free {
-            Some(_) => crate::listbox::Plus::Button,
-            None => crate::listbox::Plus::Off("A lock has at most 8 ways to open it"),
-        },
-    );
-    if let (true, Some(k)) = (out.add, free) {
-        set_int(row, &col("Type", k), SKILL);
-        set_int(row, &col("Index", k), first_type(cat));
-        set_int(row, &col("Skill", k), 0);
-    }
-    if let Some(i) = out.remove {
-        remove(row, rows[i]);
-    }
-    // A lock others use: whose lock changes.
-    if shared_changed {
-        let all = others + 1;
-        match ed.choice {
-            None => {
-                egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0_f32, WARN)).show(ui, |ui| {
-                    ui.colored_label(WARN, format!("This lock also locks {others} other thing{}.", if others == 1 { "" } else { "s" }));
-                    ui.horizontal_wrapped(|ui| {
-                        if ui.button(format!("Change it for all {all}")).clicked() {
-                            ed.choice = Some(false);
-                        }
-                        if ui
-                            .button(format!("Just for {name}"))
-                            .on_hover_text("A new lock with these ways to open it, for this one alone; the others keep theirs")
-                            .clicked()
-                        {
-                            ed.choice = Some(true);
-                        }
-                    });
-                });
-            }
-            Some(true) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(egui::RichText::new(format!("A new lock just for {name}, made on Save")).weak());
-                    if ui.small_button("Change it for all instead").clicked() {
-                        ed.choice = Some(false);
-                    }
-                });
-            }
-            Some(false) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(egui::RichText::new(format!("Changes it for all {all}")).weak());
-                    if ui.small_button(format!("Just for {name} instead")).clicked() {
-                        ed.choice = Some(true);
-                    }
-                });
-            }
-        }
-    }
-    open
-}
-
-const WARN: egui::Color32 = egui::Color32::from_rgb(240, 200, 90);
-
-/// The first lock type (the + and ✚ New lock start with it).
-fn first_type(cat: &Catalogs) -> i64 {
-    cat.lock_types.all().first().map_or(1, |(id, _)| i64::from(*id))
-}
-
-/// Remove way `k`: the later ones move up, the last is cleared.
-fn remove(row: &mut Row, k: usize) {
-    for j in k..CASES {
-        for what in ["Type", "Index", "Skill", "Action"] {
-            let next = if j + 1 < CASES { int(row, &col(what, j + 1)) } else { 0 };
-            set_int(row, &col(what, j), next);
-        }
-    }
 }
 
 /// The ways to open each lock of a table (for [`Catalogs::locks`]).
@@ -491,34 +170,14 @@ mod tests {
         row
     }
 
-    /// Removing a way moves the later ones up.
+    /// A key way names its item; a lock type way its type and skill; empty ways are skipped.
     #[test]
-    fn removing_a_way_moves_the_rest_up() {
-        let mut row = lock(&[(KEY, 5, 0), (SKILL, 1, 25), (SKILL, 2, 50)]);
-        remove(&mut row, 0);
-        assert_eq!(used(&row), vec![0, 1]);
-        assert_eq!((int(&row, "Type0"), int(&row, "Index0"), int(&row, "Skill0")), (SKILL, 1, 25));
-        assert_eq!(int(&row, "Index1"), 2);
-        assert_eq!(int(&row, "Type2"), 0);
-    }
-
-    /// A shared lock that changed needs a choice; a key without an item blocks.
-    #[test]
-    fn a_changed_shared_lock_asks() {
-        let mut ed = LockEdit {
-            id: 7,
-            loaded: Some(lock(&[(SKILL, 1, 25)])),
-            edit: Some(lock(&[(SKILL, 1, 50)])),
-            users: Some(vec![("object", 1, "A".into()), ("object", 2, "B".into())]),
-            ..Default::default()
-        };
-        assert!(ed.blocker(("object", 1)).is_some());
-        ed.choice = Some(true);
-        assert!(ed.blocker(("object", 1)).is_none());
-        let s = ed.save("gameobject_template", 0, "data0").unwrap();
-        assert!(s.copy);
-        ed.edit = Some(lock(&[(KEY, 0, 0)]));
-        assert_eq!(ed.blocker(("object", 1)).as_deref(), Some("Pick the lock's key item"));
+    fn a_lock_lists_its_ways() {
+        let mut row = lock(&[(KEY, 5, 0), (SKILL, 1, 25)]);
+        set_int(&mut row, "ID", 7);
+        let t = DbcTable { columns: Vec::new(), rows: vec![row], strings: Vec::new() };
+        let ways = &cases(&t)[&7];
+        assert!(matches!(ways[..], [LockCase::Item(5), LockCase::Skill(1, 25)]), "{ways:?}");
     }
 
     /// The client's Lock.dbc reads with the schema (`FORGE_TEST_DATA`).

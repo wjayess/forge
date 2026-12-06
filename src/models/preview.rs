@@ -1,6 +1,7 @@
 //! The display editor's live preview: the edited display drawn by the same engine pieces as the
 //! world's spawns ([`super::place`]), on a render layer of its own, through a camera of its own
-//! that renders into an image the editor shows.
+//! that renders into an image; forge hands that picture to the page ([`crate::web`]'s
+//! preview), which shows it in the editor.
 //!
 //! The model stands where the world camera was when it was placed (so it's lit like the place
 //! you're looking at) but only the preview camera sees it: every part, card and effect of it
@@ -15,7 +16,6 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::{Hdr, Msaa};
 use bevy::asset::RenderAssetUsages;
-use bevy_egui::{egui, EguiTextureHandle, EguiUserTextures};
 
 use benilla_assets::coords::bevy_to_wow;
 use benilla_world::rig_palette::RigPalettes;
@@ -28,9 +28,14 @@ use crate::db::{EquipItem, Spawn, SpawnKind};
 
 /// The preview's render layer (the world is on layer 0).
 pub const PREVIEW_LAYER: usize = 7;
-/// The preview image's size in pixels (square) to start with; it follows the largest view
-/// drawn ([`ModelPreview::show`]), in steps of 256.
+/// The preview image's size in pixels (square) to start with; it follows the view shown
+/// ([`ModelPreview::show`]), in steps of [`STEP`] up to [`MAX_SIZE`].
 const SIZE: u32 = 512;
+/// A row of the image is then a whole number of the GPU's 256-byte copy rows, so the picture
+/// read back has no padding.
+const STEP: u32 = 64;
+/// The largest the picture gets (it is copied to the page every frame).
+const MAX_SIZE: u32 = 1536;
 /// How close the mouse wheel brings it, and how far it sends it at most (× the framing
 /// distance); the real limit out is the model's own ([`max_zoom`]).
 const ZOOM: (f32, f32) = (0.25, 4.0);
@@ -69,7 +74,6 @@ pub struct ModelPreview {
     root: Option<Entity>,
     camera: Option<Entity>,
     image: Option<Handle<Image>>,
-    texture: Option<egui::TextureId>,
     /// The placed model's height and footprint radius (yards), for framing.
     size: Option<(f32, f32)>,
     /// Where it stands (Bevy space).
@@ -80,8 +84,6 @@ pub struct ModelPreview {
     tilt: Option<f32>,
     /// Turning on its own.
     pub spin: bool,
-    /// Shown enlarged (the display editor's Enlarge), until closed or the editor closes.
-    pub big: bool,
     /// The wheel's zoom: × the framing distance (0 = not set, 1).
     zoom: f32,
     /// The right-drag pan: the camera's offset from the model's middle (yards, Bevy x and y),
@@ -97,10 +99,9 @@ pub struct ModelPreview {
 
 impl ModelPreview {
     /// Ask for the preview this frame: `make` is called only when `sig` differs from what's
-    /// shown. Returns the image to draw (once it exists) and whether the model is still
-    /// coming.
-    /// `px` = the view's side in physical pixels (the image follows the largest).
-    pub fn show(&mut self, sig: u64, px: f32, make: impl FnOnce() -> Option<Want>) -> (Option<egui::TextureId>, Status) {
+    /// shown. Returns whether the model stands, is still coming, or there is none.
+    /// `px` = the view's side in physical pixels (the image follows it).
+    pub fn show(&mut self, sig: u64, px: f32, make: impl FnOnce() -> Option<Want>) -> Status {
         self.asked = Some(sig);
         self.want_px = self.want_px.max(px.max(0.0) as u32);
         if self.shown != Some(sig) && self.pending.as_ref().is_none_or(|p| p.sig != sig) {
@@ -113,14 +114,18 @@ impl ModelPreview {
                 }
             }
         }
-        let status = if self.empty && self.pending.is_none() {
+        if self.empty && self.pending.is_none() {
             Status::NoModel
         } else if self.size.is_none() || self.pending.is_some() {
             Status::Loading
         } else {
             Status::Ready
-        };
-        (self.texture, status)
+        }
+    }
+
+    /// The image the preview camera draws into (once it exists).
+    pub fn image(&self) -> Option<Handle<Image>> {
+        self.image.clone()
     }
 
     /// The wheel's zoom (× the framing distance).
@@ -129,8 +134,8 @@ impl ModelPreview {
     }
 
     /// Drag the view by `frac` of its side (the model follows the mouse).
-    pub fn pan_by(&mut self, frac: egui::Vec2) {
-        self.pan_asked += Vec2::new(frac.x, frac.y);
+    pub fn pan_by(&mut self, frac: Vec2) {
+        self.pan_asked += frac;
     }
 
     /// Tilt the view by `by` radians (+ = more from above), within ±70°.
@@ -198,12 +203,15 @@ fn new_image() -> Image {
         },
         TextureDimension::D2,
         &[0; 4],
-        // As a picture file is: egui reads it as one.
+        // As a picture file is: the page shows its bytes as they are.
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     );
-    image.texture_descriptor.usage =
-        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
+    // `COPY_SRC`: the picture is read back for the page.
+    image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING
+        | TextureUsages::COPY_DST
+        | TextureUsages::COPY_SRC
+        | TextureUsages::RENDER_ATTACHMENT;
     image
 }
 
@@ -227,7 +235,6 @@ pub fn drive_preview(
     mut images: ResMut<Assets<Image>>,
     mut composites: ResMut<super::composite::Composites>,
     mut palettes: ResMut<RigPalettes>,
-    mut textures: ResMut<EguiUserTextures>,
     world_cam: Query<&GlobalTransform, With<WorldCamera>>,
     extras: Query<&Extras>,
     mut cams: Query<(&mut Camera, &mut Transform), Without<PreviewRoot>>,
@@ -244,7 +251,6 @@ pub fn drive_preview(
     }
     // Nobody looking: stop the camera and drop the model.
     if p.idle > 3 {
-        p.big = false;
         if let Some(root) = p.root.take() {
             despawn_model(&mut commands, root, &extras);
         }
@@ -260,7 +266,6 @@ pub fn drive_preview(
     // The camera and its image, made once.
     if p.camera.is_none() {
         let image = images.add(new_image());
-        p.texture = Some(textures.add_image(EguiTextureHandle::Weak(image.id())));
         p.camera = Some(
             commands
                 .spawn((
@@ -289,10 +294,13 @@ pub fn drive_preview(
         );
         p.image = Some(image);
     }
-    // The image follows the largest view drawn (in steps of 256 px, so it doesn't thrash).
-    let px = std::mem::take(&mut p.want_px).clamp(256, 2048).div_ceil(256) * 256;
-    if let Some(img) = p.image.as_ref().and_then(|h| images.get_mut(h)) {
-        if img.width() != px {
+    // The image follows the view shown.
+    let px = std::mem::take(&mut p.want_px).clamp(256, MAX_SIZE).div_ceil(STEP) * STEP;
+    // Only touched when the size changes: every `get_mut` makes the renderer replace the
+    // image with its (blank) stored pixels, which wiped the picture each frame; unseen while
+    // the camera redraws it, a blink whenever the camera rests (a changed look being built).
+    if let Some(h) = p.image.as_ref().filter(|h| images.get(*h).is_some_and(|img| img.width() != px)) {
+        if let Some(img) = images.get_mut(h) {
             img.resize(Extent3d {
                 width: px,
                 height: px,
