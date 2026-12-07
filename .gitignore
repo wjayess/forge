@@ -85,9 +85,6 @@ Cargo.lock
 # Zsh zcalc history
 .zcalc_history
 
-# sh scripts
-*.sh
-
 # A popular plugin manager's files
 ._zinit
 .zinit_lstupd

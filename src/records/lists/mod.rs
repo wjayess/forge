@@ -39,8 +39,6 @@ use crate::records::record::{self, int, Record};
 pub struct GossipInfo {
     /// Condition id → what it checks ("Quest rewarded (8): 123, 0").
     pub conditions: HashMap<u32, String>,
-    /// `gossip_scripts` id → its steps (command and comment), read only.
-    pub scripts: HashMap<u32, Vec<String>>,
     /// `npc_text` id → the other menus showing it.
     pub text_others: HashMap<u32, Vec<u32>>,
     /// `broadcast_text` id → how many places outside this menu use it (other texts and menus,
@@ -117,9 +115,6 @@ pub struct ListRecord {
     pub references: HashMap<u32, RefItems>,
     /// A gossip menu's texts' and options' extras.
     pub gossip: Option<Box<GossipInfo>>,
-    /// A spell list's `creature_spells_scripts` (AI events: `creature_ai_scripts`) steps by
-    /// script id (read only).
-    pub scripts: HashMap<u32, Vec<String>>,
     /// AI events' extras.
     pub ai: Option<Box<AiInfo>>,
 }

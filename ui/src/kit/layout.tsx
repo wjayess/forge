@@ -3,7 +3,7 @@
 // list on the left recordlist.tsx.)
 
 import { ReactNode, useMemo, useRef, useState } from "react";
-import { Help, Popover } from "./basics";
+import { Cut, Help, Popover } from "./basics";
 import { SearchBox } from "./boxes";
 
 // ── Rows ────────────────────────────────────────────────────────────────────────────────────────
@@ -62,13 +62,24 @@ export function Section(props: { title: string; help?: string; children: ReactNo
   );
 }
 
-/** The rarely used rows of a section, collapsed until opened. */
-export function Other(props: { open: boolean; onToggle: () => void; children: ReactNode }) {
+/** The rarely used rows of a section, collapsed until opened; `set` (what is set in them) shows
+ *  beside it while it is shut. */
+export function Other(props: { open: boolean; onToggle: () => void; children: ReactNode; set?: string }) {
+  const button = (
+    <button className="other" onClick={props.onToggle}>
+      {props.open ? "⏷" : "⏵"} Other
+    </button>
+  );
   return (
     <>
-      <button className="other" onClick={props.onToggle}>
-        {props.open ? "⏷" : "⏵"} Other
-      </button>
+      {props.set && !props.open ? (
+        <span className="row nowrap">
+          {button}
+          <Cut className="weak">{props.set}</Cut>
+        </span>
+      ) : (
+        button
+      )}
       {props.open && <div className="grid">{props.children}</div>}
     </>
   );

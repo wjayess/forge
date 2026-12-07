@@ -134,7 +134,7 @@ export function creatureCall(fn: string, args: any): { value: unknown } | null {
       if (OTHER[args.kind]) {
         const o = OTHER[args.kind];
         const ai = args.kind === "ai_events" ? { conditions: {}, free_ids: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => args.id * 100 + n) } : null;
-        return { value: { kind: args.kind, id: args.id, record: { parts: [{ table: o.table, rows: o.rows(args.id) }], defaults: [[o.table, o.blank]], limits: [] }, users: o.users?.(args.id) ?? [], references: [], scripts: { 44801: ["Cast Enrage on itself", "Say: Grrrr... fresh meat!"] }, ai } };
+        return { value: { kind: args.kind, id: args.id, record: { parts: [{ table: o.table, rows: o.rows(args.id) }], defaults: [[o.table, o.blank]], limits: [] }, users: o.users?.(args.id) ?? [], references: [], ai } };
       }
       return null;
     case "list.index":

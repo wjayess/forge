@@ -2,7 +2,9 @@
 // controls, striped rows and + / - in its footer. A row is picked by a click on it off any
 // field (Shift+click picks every row from the last picked, Ctrl/⌘+click adds or drops one), or
 // at once by typing in one of its fields; only the list box in focus has picked rows. ↑ / ↓
-// move the pick and Delete / ⌫ removes the picked rows (kit/keyboard).
+// move the pick and Delete / ⌫ removes the picked rows (kit/keyboard). A box may have a side
+// panel beside its rows (`aside`: the script box's inspector of the step marked), inside the
+// frame, so a click in it keeps the box's focus; it goes under the rows when the box is narrow.
 
 import { MouseEvent, PointerEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Help, Popover } from "./basics";
@@ -41,12 +43,24 @@ export function ListBox(props: {
   onRemove?: (picked: number[]) => void;
   empty?: string;
   note?: ReactNode;
+  /** Drawn beside the rows, inside the frame (under them when the box is narrow). */
+  aside?: ReactNode;
+  /** A row shown as the one `aside` is about, picked or not. */
+  marked?: number;
+  /** The picked rows changed (in the order picked). */
+  onPicked?: (picked: number[]) => void;
 }) {
   const [picked, setPicked] = useState<number[]>([]);
   const anchor = useRef(0);
   const [menu, setMenu] = useState(false);
   const plus = useRef<HTMLButtonElement>(null);
   const at = picked.filter((i) => i < props.rows.length);
+  const onPicked = useRef(props.onPicked);
+  onPicked.current = props.onPicked;
+  const pickedKey = at.join(",");
+  useEffect(() => {
+    onPicked.current?.(pickedKey ? pickedKey.split(",").map(Number) : []);
+  }, [pickedKey]);
   const pick = (i: number, e: MouseEvent) => {
     cursor.current = i;
     setPicked(nextPick(at, i, e, anchor));
@@ -131,6 +145,7 @@ export function ListBox(props: {
         {props.header}
       </div>
       {props.rows.length > 0 && (
+        <Beside aside={props.aside}>
         <div className="lb-grid" ref={grid} style={{ gridTemplateColumns: cols }}>
           <span />
           {props.columns.map((c, j) => (
@@ -142,7 +157,7 @@ export function ListBox(props: {
           {props.rows.map((cells, i) => (
             <div
               key={i}
-              className={"lb-tr" + (i % 2 ? " odd" : "") + (at.includes(i) ? " picked" : "")}
+              className={"lb-tr" + (i % 2 ? " odd" : "") + (at.includes(i) ? " picked" : i === props.marked ? " marked" : "")}
               onFocus={(e) => e.target !== e.currentTarget && !(e.target as Element).classList.contains("lb-n") && editing(i)}
             >
               <button className="lb-n" title={PICK_HOVER} onPointerDown={() => (down.current = i)} onClick={(e) => {
@@ -160,6 +175,7 @@ export function ListBox(props: {
             </div>
           ))}
         </div>
+        </Beside>
       )}
       {props.rows.length === 0 && <div className="weak lb-empty">{props.empty ?? "Nothing yet"}</div>}
       {props.note && <div className="lb-note">{props.note}</div>}
@@ -191,6 +207,19 @@ export function ListBox(props: {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The rows, and `aside` beside them when there is one. */
+function Beside(p: { aside?: ReactNode; children: ReactNode }) {
+  if (!p.aside) return <>{p.children}</>;
+  return (
+    <div className="lb-split">
+      <div className="lb-in">
+        {p.children}
+        <div className="lb-aside">{p.aside}</div>
+      </div>
     </div>
   );
 }

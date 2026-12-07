@@ -47,31 +47,6 @@ pub fn load(
         Layout::Gossip => Some(Box::new(load_gossip(conn, world, id, &mut record)?)),
         _ => None,
     };
-    let scripts = match (kind.layout, record.rows(kind.table).first()) {
-        (Layout::Spells, Some(row)) => {
-            let mut ids: Vec<u32> = (1..=SPELL_SLOTS)
-                .map(|k| int(row, &format!("scriptId_{k}")))
-                .filter(|&x| x > 0)
-                .map(|x| x as u32)
-                .collect();
-            ids.sort_unstable();
-            ids.dedup();
-            script_steps(conn, world, "creature_spells_scripts", &ids)?
-        }
-        (Layout::AiEvents, _) => {
-            let mut ids: Vec<u32> = Vec::new();
-            for r in record.rows(kind.table) {
-                for c in ["action1_script", "action2_script", "action3_script"] {
-                    let x = int(r, c);
-                    if x > 0 && !ids.contains(&(x as u32)) {
-                        ids.push(x as u32);
-                    }
-                }
-            }
-            script_steps(conn, world, "creature_ai_scripts", &ids)?
-        }
-        _ => HashMap::new(),
-    };
     let ai = match kind.layout {
         Layout::AiEvents => Some(Box::new(load_ai(conn, world, id, &record)?)),
         _ => None,
@@ -83,7 +58,6 @@ pub fn load(
         users,
         references,
         gossip,
-        scripts,
         ai,
     })
 }
@@ -159,35 +133,6 @@ pub(super) fn condition_texts(
         }
         let v: Vec<String> = v.iter().map(i64::to_string).collect();
         out.insert(c, format!("{} ({t}): {}", condition_name(t), v.join(", ")));
-    }
-    Ok(out)
-}
-
-/// Script `ids`' steps in `table` (`gossip_scripts`, `creature_spells_scripts`), read only:
-/// id → "delay · command · comment" lines. A table this world lacks gives none.
-pub(crate) fn script_steps(
-    conn: &mut Conn,
-    world: &str,
-    table: &str,
-    ids: &[u32],
-) -> Result<HashMap<u32, Vec<String>>, HistoryError> {
-    let mut out: HashMap<u32, Vec<String>> = HashMap::new();
-    if ids.is_empty() || !crate::records::sql::has_column(conn, world, table, "id")? {
-        return Ok(out);
-    }
-    let rows: Vec<(u32, u32, i64, String)> = conn.exec(
-        format!(
-            "SELECT `id`, `delay`, `command`, `comments` FROM {}.`{table}` WHERE `id` IN ({}) \
-             ORDER BY `id`, `delay`",
-            q(world),
-            vec!["?"; ids.len()].join(", ")
-        ),
-        ids.iter().map(|i| Value::from(*i)).collect::<Vec<_>>(),
-    )?;
-    for (s, delay, command, comment) in rows {
-        out.entry(s)
-            .or_default()
-            .push(format!("{delay}s · command {command} · {comment}"));
     }
     Ok(out)
 }
@@ -268,7 +213,7 @@ pub(super) fn load_gossip(
 
     let mut info = GossipInfo {
         next_text: crate::records::sql::next_id(conn, world, NPC_TEXT, "ID")?,
-        next_broadcast: crate::records::sql::next_id(conn, world, BROADCAST, "entry")?,
+        next_broadcast: crate::records::broadcast::next_id(conn, world)?,
         ..Default::default()
     };
     let qs = |ids: &[u32]| vec!["?"; ids.len()].join(", ");
@@ -292,79 +237,10 @@ pub(super) fn load_gossip(
             }
         }
     }
-    // Where else its broadcast texts are used.
-    if !broadcasts.is_empty() {
-        let b = qs(&broadcasts);
-        let mut count = |found: Vec<i64>| {
-            for x in found {
-                if x > 0 && broadcasts.contains(&(x as u32)) {
-                    *info.broadcast_others.entry(x as u32).or_default() += 1;
-                }
-            }
-        };
-        // Other npc_text rows.
-        let slots: Vec<String> = (0..8).map(|k| format!("`BroadcastTextID{k}`")).collect();
-        let any = slots.iter().map(|c| format!("{c} IN ({b})")).collect::<Vec<_>>().join(" OR ");
-        let mut params: Vec<Value> = Vec::new();
-        for _ in 0..8 {
-            params.extend(vals(&broadcasts));
-        }
-        let mut not_mine = String::new();
-        if !texts.is_empty() {
-            not_mine = format!(" AND `ID` NOT IN ({})", qs(&texts));
-            params.extend(vals(&texts));
-        }
-        let rows: Vec<mysql::Row> = conn.exec(
-            format!(
-                "SELECT {} FROM {}.`npc_text` WHERE ({any}){not_mine}",
-                slots.join(", "),
-                q(world)
-            ),
-            params,
-        )?;
-        for r in rows {
-            count((0..8).filter_map(|k| r.get::<i64, _>(k)).collect());
-        }
-        // Other menus' options.
-        let mut params = vals(&broadcasts);
-        params.extend(vals(&broadcasts));
-        params.push(Value::from(id));
-        let rows: Vec<(i64, i64)> = conn.exec(
-            format!(
-                "SELECT `option_broadcast_text`, `box_broadcast_text` FROM {}.`gossip_menu_option`                  WHERE (`option_broadcast_text` IN ({b}) OR `box_broadcast_text` IN ({b}))                  AND `menu_id` <> ?",
-                q(world)
-            ),
-            params,
-        )?;
-        for (o, x) in rows {
-            count(vec![o, x]);
-        }
-        // Scripts' talk steps (command 0).
-        let tables: Vec<String> = conn.exec(
-            "SELECT `TABLE_NAME` FROM information_schema.`COLUMNS` WHERE `TABLE_SCHEMA` = ?              AND `COLUMN_NAME` = 'dataint4'",
-            (world,),
-        )?;
-        for t in tables {
-            let mut params = Vec::new();
-            for _ in 0..4 {
-                params.extend(vals(&broadcasts));
-            }
-            let rows: Vec<(i64, i64, i64, i64)> = conn.exec(
-                format!(
-                    "SELECT `dataint`, `dataint2`, `dataint3`, `dataint4` FROM {}.{} WHERE                      `command` = 0 AND (`dataint` IN ({b}) OR `dataint2` IN ({b}) OR                      `dataint3` IN ({b}) OR `dataint4` IN ({b}))",
-                    q(world),
-                    q(&t)
-                ),
-                params,
-            )?;
-            for (a, b2, c, d) in rows {
-                count(vec![a, b2, c, d]);
-            }
-        }
-    }
-    // Conditions, scripts and map points named.
+    // Where else its broadcast texts are used (its own greetings and options left out).
+    info.broadcast_others = crate::records::broadcast::elsewhere(conn, world, rec, &broadcasts)?;
+    // Conditions and map points named.
     let mut conds: Vec<u32> = Vec::new();
-    let mut scripts: Vec<u32> = Vec::new();
     let mut pois: Vec<u32> = Vec::new();
     let push = |v: &mut Vec<u32>, x: i64| {
         if x > 0 && !v.contains(&(x as u32)) {
@@ -373,15 +249,12 @@ pub(super) fn load_gossip(
     };
     for r in rec.rows(GOSSIP.table) {
         push(&mut conds, record::int(r, "condition_id"));
-        push(&mut scripts, record::int(r, "script_id"));
     }
     for r in rec.rows(OPTIONS) {
         push(&mut conds, record::int(r, "condition_id"));
-        push(&mut scripts, record::int(r, "action_script_id"));
         push(&mut pois, record::int(r, "action_poi_id"));
     }
     info.conditions = condition_texts(conn, world, &conds)?;
-    info.scripts = script_steps(conn, world, "gossip_scripts", &scripts)?;
     if !pois.is_empty() && crate::records::sql::has_column(conn, world, "points_of_interest", "entry")? {
         let rows: Vec<(u32, String)> = conn.exec(
             format!(

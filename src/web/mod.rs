@@ -18,9 +18,9 @@
 //! - this file: the web view, its messages, who owns the keyboard, the clipboard;
 //! - `editor.rs`: what every editor needs, written once ([`editor::Kind`]); then a file per
 //!   editor that says only what is its own (`display.rs`, `item.rs`, `gameobject.rs`,
-//!   `creature.rs`, `quest.rs`, `faction.rs`);
-//! - `lists.rs`, `names.rs`, `pages.rs`: the lists, the lock and the readable text edited
-//!   beside a record, and the names every editor looks ids up in;
+//!   `creature.rs`, `quest.rs`, `faction.rs`, `script.rs`);
+//! - `lists.rs`, `names.rs`, `pages.rs`, `script.rs`: the lists, the lock, the readable text
+//!   and the scripts edited beside a record, and the names every editor looks ids up in;
 //! - `spawns.rs`: an editor's spawn buttons, and Add spawn's templates;
 //! - `shell.rs`, `bar.rs`, `servers.rs`, `minimap.rs`: forge's own windows, the bar and
 //!   status bar, Settings › Servers, the minimap;
@@ -53,6 +53,7 @@ mod names;
 mod pages;
 mod preview;
 mod quest;
+mod script;
 mod servers;
 mod shell;
 mod spawns;
@@ -113,7 +114,7 @@ impl Plugin for WebPlugin {
                 Update,
                 (
                     (app::drive, app::hotkeys).chain().after(WebIn).before(editor::WebEditors),
-                    (display::sounds, item::calls, names::drive, pages::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, quest::drops)
+                    (display::sounds, item::calls, names::drive, pages::drive, script::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, quest::drops)
                         .in_set(editor::WebEditors),
                     // Replies the worker gave ([`crate::db::Db::answer`]), as they come.
                     answers.after(editor::WebEditors).before(WebSend),
@@ -136,6 +137,7 @@ impl Plugin for WebPlugin {
         editor::add::<crate::db::Creature>(app);
         editor::add::<crate::db::Quest>(app);
         editor::add::<crate::db::Faction>(app);
+        editor::add::<crate::db::Script>(app);
     }
 }
 

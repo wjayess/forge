@@ -147,6 +147,9 @@ export type EditorSpec<X = {}> = {
   parse(raw: any): Loaded<X>;
   /** The header: who or what it is at a glance, never a digest of its contents. */
   name(c: Ctx<X>): string;
+  /** The id as shown, when it isn't the record's id (a script's: its table and id are packed
+   *  into one number). */
+  shownId?(id: number): string;
   color?(c: Ctx<X>): string | undefined;
   /** A line under the name, as the game shows it: "<Weapon Merchant>" (empty = none). */
   subname?(c: Ctx<X>): string;

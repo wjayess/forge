@@ -10,6 +10,7 @@ import { AiEventsBox } from "../../lists/ai";
 import { GossipBox } from "../../lists/gossip";
 import { listsAttachment } from "../../lists/attached";
 import { LootBox } from "../../lists/loot";
+import { scriptsAttachment } from "../../lists/scripts";
 import { SpellListBox } from "../../lists/spells";
 import { SELLS, TEACHES, TradeBox } from "../../lists/trade";
 import { WeaponsBox } from "../../lists/weapons";
@@ -85,7 +86,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
     noun: "creature",
     plural: "creatures",
     patches: { table: T, effective: (l) => l.effective ?? 0 },
-    attachments: [listsAttachment<Extra>("creature")],
+    attachments: [listsAttachment<Extra>("creature"), scriptsAttachment<Extra>()],
     canDelete: true,
     spawns: "creature",
     newHover: "Make a creature step by step",

@@ -39,8 +39,6 @@ pub struct GoRecord {
     /// Quests it starts and ends (ids).
     pub starts: Vec<u32>,
     pub ends: Vec<u32>,
-    /// `gameobject_scripts` id → its steps (read only), for the event ids its data names.
-    pub scripts: std::collections::HashMap<u32, Vec<String>>,
     /// The server's patch (`WowPatch`): which `gameobject_template` row it uses.
     pub patch: u32,
     /// What makes it usable when it's "Quest only" (flags 0x4).
@@ -109,7 +107,7 @@ pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<GoSummary>, 
     Ok(out)
 }
 
-/// One gameobject with its rows, its quests and its scripts' steps.
+/// One gameobject with its rows and its quests.
 pub fn load(conn: &mut Conn, world: &str, patch: u32, entry: u32) -> Result<GoRecord, HistoryError> {
     let specs: Vec<(&str, &str, Value)> =
         GO_PARTS.iter().map(|(t, c)| (*t, *c, Value::from(entry))).collect();
@@ -132,20 +130,6 @@ pub fn load(conn: &mut Conn, world: &str, patch: u32, entry: u32) -> Result<GoRe
     };
     let starts = quests(conn, "gameobject_questrelation")?;
     let ends = quests(conn, "gameobject_involvedrelation")?;
-    // The events its rows name (any type's event fields), with their steps.
-    let mut ids: Vec<u32> = Vec::new();
-    for r in rec.rows(TEMPLATE) {
-        let t = record::int(r, "type");
-        for f in crate::records::gameobjects::types::fields(t) {
-            if f.kind == crate::records::gameobjects::types::K::Event {
-                let v = record::int(r, &format!("data{}", f.data));
-                if v > 0 && !ids.contains(&(v as u32)) {
-                    ids.push(v as u32);
-                }
-            }
-        }
-    }
-    let scripts = crate::records::lists::script_steps(conn, world, "event_scripts", &ids)?;
     let quest_use = quest_use(conn, world, patch, entry, &rec)?;
     let objective_of = crate::records::quests::objective_of(conn, world, patch, crate::records::quests::ObjectiveOf::Object(entry))?;
     Ok(GoRecord {
@@ -154,7 +138,6 @@ pub fn load(conn: &mut Conn, world: &str, patch: u32, entry: u32) -> Result<GoRe
         record: rec,
         starts,
         ends,
-        scripts,
         patch,
         quest_use,
     })
@@ -372,24 +355,18 @@ mod db_tests {
                      NULL, `quest` MEDIUMINT UNSIGNED NOT NULL, PRIMARY KEY (`id`, `quest`)) \
                      ENGINE=MyISAM"
                 ),
-                format!(
-                    "CREATE TABLE {w}.`event_scripts` (`id` INT UNSIGNED NOT NULL DEFAULT 0, \
-                     `delay` INT UNSIGNED NOT NULL DEFAULT 0, `command` INT UNSIGNED NOT NULL \
-                     DEFAULT 0, `comments` VARCHAR(255) NOT NULL DEFAULT '') ENGINE=MyISAM"
-                ),
             ] {
                 c.query_drop(sql).unwrap();
             }
         }
         let w = q(&world);
         for sql in [
-            // A goober whose event (data2) runs a script.
+            // A goober whose event (data2) is 77.
             format!(
                 "INSERT INTO {w}.`gameobject_template` (`entry`, `type`, `displayId`, `name`, \
                  `data2`) VALUES (300, 10, 21, 'Lever', 77)"
             ),
             format!("INSERT INTO {w}.`gameobject_questrelation` VALUES (300, 55)"),
-            format!("INSERT INTO {w}.`event_scripts` VALUES (77, 0, 11, 'open the door')"),
         ] {
             c.query_drop(sql).unwrap();
         }
@@ -397,7 +374,6 @@ mod db_tests {
 
         let before = load(&mut c, &world, 10, 300).unwrap();
         assert_eq!(before.starts, vec![55]);
-        assert_eq!(before.scripts.get(&77).map(Vec::len), Some(1));
         assert_eq!(list(&mut c, &world, 10).unwrap()[0].kind, 10);
         let mut after = before.record.clone();
         record::set_text(&mut after.rows_mut(TEMPLATE)[0], "name", "Rusty Lever");

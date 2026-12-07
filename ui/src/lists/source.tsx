@@ -75,7 +75,7 @@ export const sourceState = <D, E>(k: SourceKind<D, E>) => {
 
 /** "Shared…": every one by its words; picking one points the record at it. `onOpen` is told
  *  when the menu opens (to read the list then). */
-function SharedPicker(p: { noun: string; lookup: Lookup; current: number; on: boolean; onOpen?(): void; onPick(id: number): void }) {
+export function SharedPicker(p: { noun: string; lookup: Lookup; current: number; on: boolean; onOpen?(): void; onPick(id: number): void }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLButtonElement>(null);

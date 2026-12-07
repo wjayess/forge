@@ -59,6 +59,7 @@ const EDITORS: [string, string, string][] = [
   ["Quests", "quests", "Quests: who gives them, what they ask, what they give"],
   ["Displays", "displays", "Creature looks: model, skins, humanoid look, voice, sizes"],
   ["Factions", "factions", "Who sides with whom: names, reputation, friends and enemies"],
+  ["Scripts", "scripts", "Every script (AI events', quests', gossip's…): its steps and who runs it"],
 ];
 
 
@@ -83,7 +84,7 @@ function WindowsMenu() {
     <Menu label="Windows" hover="The editors, the minimap and forge's settings" width={220}>
       {(close) => (
         <>
-          <SubMenu label="Editors" hover="Creatures, gameobjects, items, quests, displays and factions" width={200}>
+          <SubMenu label="Editors" hover="Creatures, gameobjects, items, quests, displays, factions and scripts" width={200}>
             {EDITORS.map(([label, window, hover]) => (
               <MenuItem key={window} label={label} hover={hover} onPick={() => (close(), void openWindow(window))} />
             ))}

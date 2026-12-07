@@ -7,17 +7,21 @@
 //   <SpellListBox h={host} row={row} setColumn={…} spells={lookup} />
 //
 // A slot is in use when it has a spell or a chance (empty slots are all zeros). - moves the
-// later slots up; the row goes with its last spell.
+// later slots up; the row goes with its last spell. A spell's script (what happens when it's
+// cast, creature_spells_scripts) opens under the box.
 
+import { useState } from "react";
 import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setPair, setText, text } from "../data/record";
 import { Help } from "../kit/basics";
 import { Choice, IdBox, Lookup, NumberBox, Tags, TextBox } from "../kit/boxes";
 import { Col, ListBox } from "../kit/listbox";
 import { editTop, Host, kindBlockers, ListWaiting, SourceHeader, update, useTopList } from "./attached";
+import { ScriptBox, ScriptLink, useScriptsRead } from "./scripts";
 
 const KIND = "spells";
 const TABLE = "creature_spells";
 const COLUMN = "spell_list_id";
+const SCRIPTS = "creature_spells_scripts";
 const SLOTS = 8;
 /** A slot's columns, without the `_N` suffix. */
 const COLS = ["spellId", "probability", "castTarget", "targetParam1", "targetParam2", "castFlags", "delayInitialMin", "delayInitialMax", "delayRepeatMin", "delayRepeatMax", "scriptId"];
@@ -69,7 +73,7 @@ export const SPELLS_HELP =
 const COLUMNS: Col[] = [
   {
     heading: "Spell",
-    help: "The spell, and how it's cast.\nInterrupts its casting: stops what it's casting to cast this.\nTriggered: cast for free and at once.\nForced: skips the usual checks.\nMain ranged spell: what it casts instead of meleeing (casters keep their distance).\nThe \"Only …\" ones limit when it's tried.\n\n\"then runs script N\": a creature_spells_scripts id run after the cast (its steps on hover, read only).",
+    help: "The spell, and how it's cast.\nInterrupts its casting: stops what it's casting to cast this.\nTriggered: cast for free and at once.\nForced: skips the usual checks.\nMain ranged spell: what it casts instead of meleeing (casters keep their distance).\nThe \"Only …\" ones limit when it's tried.\n\nthen does: its script (creature_spells_scripts), steps the server runs when it's cast; ⏵ opens them under the box, + Script makes one.",
     fill: true,
   },
   { heading: "Chance", help: "When it's ready, the chance it's cast; else it waits its repeat time." },
@@ -105,12 +109,16 @@ export function SpellListBox(p: { h: Host; row: Row; setColumn(id: number): void
   const { h } = p;
   const current = Math.max(0, int(p.row, COLUMN));
   const { a, failed } = useTopList(h, KIND, current);
+  const r = a ? (rows(a.edit, TABLE)[0] as Row | undefined) : undefined;
+  // The slot whose script is open under the box.
+  const [open, setOpen] = useState<number | null>(null);
+  useScriptsRead(h.c, SCRIPTS, [...Array(SLOTS).keys()].map((i) => (r ? int(r, col("scriptId", i + 1)) : 0)));
   if (!a) return <ListWaiting title="Spell list" failed={failed} />;
-  const r = rows(a.edit, TABLE)[0] as Row | undefined;
   const slots = usedSlots(r);
   const free = [...Array(SLOTS).keys()].map((i) => i + 1).find((k) => !r || !used(r, k));
   const waiting = !!r && slots.some((k) => int(r, col("spellId", k)) === 0);
-  const edit = (fn: (list: Row[]) => void) => void editTop(h, KIND, "Spell list", (d) => fn(rowsMut(d, TABLE)));
+  const change = (fn: (list: Row[]) => void) => editTop(h, KIND, "Spell list", (d) => fn(rowsMut(d, TABLE)));
+  const edit = (fn: (list: Row[]) => void) => void change(fn);
   const set = (k: number, c: string, v: number) => edit((l) => setInt(l[0], col(c, k), v));
 
   const cells = (k: number, i: number) => {
@@ -119,17 +127,14 @@ export function SpellListBox(p: { h: Host; row: Row; setColumn(id: number): void
     const target = TARGETS.find((x) => x[0] === v("castTarget"));
     const options = TARGETS.map(([value, label]) => ({ value, label }));
     if (!target) options.push({ value: v("castTarget"), label: `type ${v("castTarget")}` });
-    const script = v("scriptId");
-    const steps = a.loaded.scripts[String(script)];
     return [
       <span className="lb-sub" key="spell">
         <IdBox value={v("spellId")} lookup={p.spells} onChange={(x) => set(k, "spellId", x)} />
         <Tags value={v("castFlags")} bits={FLAGS} onChange={(x) => set(k, "castFlags", x)} />
-        {script !== 0 && (
-          <span className="weak" title={`creature_spells_scripts ${script} (read only):\n${steps ? steps.join("\n") : "No steps found"}`}>
-            {`then runs script ${script}`}
-          </span>
-        )}
+        <span className="row nowrap">
+          <span className="weak">then does</span>
+          <ScriptLink c={h.c} table={SCRIPTS} id={v("scriptId")} on={open === k} onToggle={() => setOpen(open === k ? null : k)} />
+        </span>
       </span>,
       <span className="row nowrap" key="chance">
         <NumberBox width={50} value={v("probability")} min={1} max={100} onChange={(x) => set(k, "probability", x)} />%
@@ -186,66 +191,88 @@ export function SpellListBox(p: { h: Host; row: Row; setColumn(id: number): void
     ];
   };
 
+  const openBox = r && open !== null && slots.includes(open) && (
+    <div className="indent">
+      <ScriptBox
+        c={h.c}
+        me={{ kind: "spell_list", id: current }}
+        name={`spell list ${current}`}
+        table={SCRIPTS}
+        slot={`spells:${current}:${open}`}
+        current={int(r, col("scriptId", open))}
+        setColumn={(x) => change((l) => setInt(l[0], col("scriptId", open), x))}
+        title={`When ${p.spells.name(int(r, col("spellId", open))) || `spell ${open}`} is cast`}
+        notes={
+          <button className="icon" title="Close its steps" onClick={() => setOpen(null)}>
+            ✖
+          </button>
+        }
+      />
+    </div>
+  );
   return (
-    <ListBox
-      title="Spell list"
-      help={SPELLS_HELP}
-      header={
-        <SourceHeader
-          h={h}
-          kind={KIND}
-          a={a}
-          current={current}
-          what="spell list"
-          onPick={(id) => {
-            update(h.c.setSide, (st) => ({ ...st, lists: st.lists.filter((x) => x.loaded.kind !== KIND) }));
-            p.setColumn(id);
-          }}
-        />
-      }
-      columns={COLUMNS}
-      rows={slots.map(cells)}
-      empty="Casts nothing from a list"
-      note={
-        r && (
-          <span className="row">
-            <span>Description</span>
-            <Help text="A note saying whose list it is (the server doesn't use it); the search under Shared… finds a list by it." />
-            <TextBox value={text(r, "name")} onChange={(x) => edit((l) => setText(l[0], "name", x))} />
-          </span>
-        )
-      }
-      addHover="Add a spell: cast at its target, every 10–15 s"
-      addOff={waiting ? "Pick the spell in the empty row first" : free === undefined ? "A list holds 8 spells at most" : undefined}
-      onAdd={() =>
-        edit((l) => {
-          if (l.length === 0) {
-            const fresh = newRow(a.edit, TABLE, { entry: a.loaded.id });
-            if (!fresh) return;
-            // The table's defaults say chance 100 and "its target" for every slot; an unused
-            // slot is all zeros.
-            for (let k = 1; k <= SLOTS; k++) for (const c of COLS) setInt(fresh, col(c, k), 0);
-            setText(fresh, "name", h.name);
-            l.push(fresh);
-          }
-          const k = [...Array(SLOTS).keys()].map((i) => i + 1).find((n) => !used(l[0], n));
-          if (k === undefined) return;
-          setInt(l[0], col("probability", k), 100);
-          setInt(l[0], col("castTarget", k), 1);
-          setInt(l[0], col("delayRepeatMin", k), 10);
-          setInt(l[0], col("delayRepeatMax", k), 15);
-        })
-      }
-      onRemove={(is) =>
-        edit((l) => {
-          // Highest first: the slots below each move up one; the last is emptied.
-          for (const k of is.map((i) => slots[i])) {
-            for (let j = k; j <= SLOTS; j++) for (const c of COLS) l[0][col(c, j)] = j < SLOTS ? l[0][col(c, j + 1)] : zero(l[0][col(c, j)]);
-          }
-          if (usedSlots(l[0]).length === 0) l.splice(0);
-        })
-      }
-    />
+    <>
+      <ListBox
+        title="Spell list"
+        help={SPELLS_HELP}
+        header={
+          <SourceHeader
+            h={h}
+            kind={KIND}
+            a={a}
+            current={current}
+            what="spell list"
+            onPick={(id) => {
+              update(h.c.setSide, (st) => ({ ...st, lists: st.lists.filter((x) => x.loaded.kind !== KIND) }));
+              p.setColumn(id);
+            }}
+          />
+        }
+        columns={COLUMNS}
+        rows={slots.map(cells)}
+        empty="Casts nothing from a list"
+        note={
+          r && (
+            <span className="row">
+              <span>Description</span>
+              <Help text="A note saying whose list it is (the server doesn't use it); the search under Shared… finds a list by it." />
+              <TextBox value={text(r, "name")} onChange={(x) => edit((l) => setText(l[0], "name", x))} />
+            </span>
+          )
+        }
+        addHover="Add a spell: cast at its target, every 10–15 s"
+        addOff={waiting ? "Pick the spell in the empty row first" : free === undefined ? "A list holds 8 spells at most" : undefined}
+        onAdd={() =>
+          edit((l) => {
+            if (l.length === 0) {
+              const fresh = newRow(a.edit, TABLE, { entry: a.loaded.id });
+              if (!fresh) return;
+              // The table's defaults say chance 100 and "its target" for every slot; an unused
+              // slot is all zeros.
+              for (let k = 1; k <= SLOTS; k++) for (const c of COLS) setInt(fresh, col(c, k), 0);
+              setText(fresh, "name", h.name);
+              l.push(fresh);
+            }
+            const k = [...Array(SLOTS).keys()].map((i) => i + 1).find((n) => !used(l[0], n));
+            if (k === undefined) return;
+            setInt(l[0], col("probability", k), 100);
+            setInt(l[0], col("castTarget", k), 1);
+            setInt(l[0], col("delayRepeatMin", k), 10);
+            setInt(l[0], col("delayRepeatMax", k), 15);
+          })
+        }
+        onRemove={(is) =>
+          edit((l) => {
+            // Highest first: the slots below each move up one; the last is emptied.
+            for (const k of is.map((i) => slots[i])) {
+              for (let j = k; j <= SLOTS; j++) for (const c of COLS) l[0][col(c, j)] = j < SLOTS ? l[0][col(c, j + 1)] : zero(l[0][col(c, j)]);
+            }
+            if (usedSlots(l[0]).length === 0) l.splice(0);
+          })
+        }
+      />
+      {openBox}
+    </>
   );
 }
 

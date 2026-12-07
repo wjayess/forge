@@ -27,8 +27,6 @@ export type Extra = {
   patch: number;
   effective: number | null;
   item_starters: number[];
-  /** quest_start_scripts / quest_end_scripts steps: [delay ms, command, comment]. */
-  scripts: Record<string, [string, string, string][]>;
   drops: Drop[];
 };
 export type C = Ctx<Extra>;

@@ -1,6 +1,6 @@
 //! What the editors look up beside their records: the lists a record names (loot, vendor
 //! items, gossip…), the names forge gives shared lists, who uses a lock, readable texts,
-//! where items drop, Blizzard's usual loot chances.
+//! scripts, where items drop, Blizzard's usual loot chances.
 
 use super::*;
 
@@ -63,6 +63,21 @@ impl Session {
     /// Every readable text, for the pages box's "Shared…".
     pub fn texts(&mut self) -> Result<Vec<(u32, String, usize)>, HistoryError> {
         crate::records::pages::index(&mut self.conn, &self.world)
+    }
+
+    /// A script, to edit beside whatever runs it (id 0 or one with no steps: an empty one).
+    pub fn script(&mut self, key: crate::records::scripts::Key) -> Result<crate::records::scripts::ScriptRecord, HistoryError> {
+        crate::records::scripts::load(&mut self.conn, &self.world, key)
+    }
+
+    /// An id for a new script of `table`: `prefer` when free, never one of `taken`.
+    pub fn script_id(&mut self, table: &'static crate::records::scripts::ScriptTable, prefer: u32, taken: &[u32]) -> Result<u32, HistoryError> {
+        crate::records::scripts::free_id(&mut self.conn, &self.world, table, prefer, taken)
+    }
+
+    /// Every script of `table`, for a script box's "Shared…".
+    pub fn scripts_of(&mut self, table: &'static crate::records::scripts::ScriptTable) -> Result<Vec<crate::records::scripts::Summary>, HistoryError> {
+        crate::records::scripts::index(&mut self.conn, &self.world, table)
     }
 
     /// Where these items drop, for the New quest wizard.

@@ -9,6 +9,7 @@ import "../editors/faction";
 import "../editors/gameobject";
 import "../editors/item";
 import "../editors/quest";
+import "../editors/script";
 import "../shell/addspawn";
 import "../shell/changes";
 import "../shell/find";

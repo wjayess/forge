@@ -9,7 +9,7 @@ built from scratch in Rust on top of benilla's own world engine.
   with its real model. Add, move, turn and delete spawns in place.
 - **Editors built for designers, not tables.** Creatures, gameobjects, items, quests and
   creature displays, each with everything about the record in one window: its loot, gossip,
-  vendor lists, locks, spells and AI events are edited right there.
+  vendor lists, locks, spells, AI events and the scripts they run are edited right there.
 - **Changes you can read.** Every edit is written to the server and kept as a small text file
   in a folder of your own: back it up, put it in git, carry it to another computer.
 - **Play.** One button starts the servers and the game on what you just made.
@@ -110,11 +110,13 @@ One bar at the top, the world under it, a status bar at the bottom:
 - **Edit ▾**: Undo, Redo (the changes made since forge opened).
 - **World ▾**: add / snap / delete a spawn; Find spawn, a box for a position (`x y z [map]`),
   the cities and your saved places; what's shown (creatures, gameobjects, names).
-- **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays, Factions),
+- **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays, Factions, Scripts),
   Minimap, Settings… (General, Keybinds, Folders, Database, Servers). In any editor, an id
   that names a record (an item, a creature, a faction…) has ✏ to open it in its editor, and
   its search ends with "✚ New …". Readable text (a book, a letter, a plaque) is edited in
-  place, page by page; a faction is saved to the server and the client together.
+  place, page by page; a faction is saved to the server and the client together. A script
+  (what an AI event, a quest, a gossip line, a spell list's spell or an object's event does)
+  is a list of steps edited beside what runs it; Scripts lists every one.
 - **Help ▾**: Controls… (every key, in Settings › Keybinds).
 - Then where the camera is (click for map, zone, position, facing and tile, each copyable),
   **Changes** and the ▶ ↻ ■ buttons.

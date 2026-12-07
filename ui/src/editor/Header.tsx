@@ -48,8 +48,8 @@ export function Header<X>(p: {
             <Cut className="name" style={{ color: spec.color?.(c) }}>
               {spec.name(c) || "(unnamed)"}
             </Cut>
-            <span className="mono">#{c.loaded.id}</span>
-            <Copy text={String(c.loaded.id)} />
+            <span className="mono">#{spec.shownId?.(c.loaded.id) ?? c.loaded.id}</span>
+            <Copy text={spec.shownId?.(c.loaded.id) ?? String(c.loaded.id)} />
             {patchRows.length > 1 && (
               <>
                 <Choice

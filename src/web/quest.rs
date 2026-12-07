@@ -16,7 +16,7 @@
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::db::{Db, Quest};
+use crate::db::{Db, Quest, QuestSave};
 use crate::records::spawns::SpawnKind;
 use crate::records::quests::rewards::data;
 use crate::records::quests::{DropSource, NewQuest, QuestRecord, QUESTGIVER_FLAG};
@@ -32,31 +32,12 @@ fn drops_json(d: &[DropSource]) -> Value {
 impl Kind for Quest {
     const ALSO: &'static [&'static str] = &["drops"];
 
-    /// The row the server uses, the items that start it, its script steps (read only) and
-    /// where the items it asks for drop.
+    /// The row the server uses, the items that start it and where the items it asks for drop.
     fn extra(rec: &QuestRecord) -> Value {
-        let scripts: serde_json::Map<String, Value> = rec
-            .scripts
-            .iter()
-            .map(|(t, rows)| {
-                let steps: Vec<Value> = rows
-                    .iter()
-                    .map(|s| {
-                        json!([
-                            crate::records::record::cell(s, "delay"),
-                            crate::records::record::cell(s, "command"),
-                            crate::records::record::cell(s, "comments")
-                        ])
-                    })
-                    .collect();
-                (t.clone(), Value::Array(steps))
-            })
-            .collect();
         json!({
             "patch": rec.patch,
             "effective": rec.effective(),
             "item_starters": rec.item_starters,
-            "scripts": scripts,
             "drops": drops_json(&rec.drops),
         })
     }
@@ -101,7 +82,7 @@ impl Kind for Quest {
     }
 
     /// `starters`: the items that start it, as edited (their `start_quest` is moved).
-    fn to_save(before: &QuestRecord, _: &Record, args: &Value, _: &Shared) -> Result<Vec<u32>, String> {
+    fn to_save(before: &QuestRecord, _: &Record, args: &Value, _: &Shared) -> Result<QuestSave, String> {
         let starters: Vec<u32> = match args.get("starters") {
             Some(Value::Array(a)) => a.iter().map(|v| v.as_u64().unwrap_or(0) as u32).collect(),
             _ => before.item_starters.clone(),
@@ -109,7 +90,7 @@ impl Kind for Quest {
         if starters.contains(&0) {
             return Err("a starter has nothing picked".into());
         }
-        Ok(starters)
+        Ok(QuestSave { starters, scripts: super::script::scripts_save(args)? })
     }
 
     /// The wizard's quest ([`NewQuest`]; the id is picked again by the worker).

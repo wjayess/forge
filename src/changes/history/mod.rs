@@ -251,6 +251,26 @@ pub struct History {
     unlisted: Vec<Outside>,
 }
 
+/// One move per row: several moves of the same row in one change (a row without a key whose
+/// copies were deleted and put back, see [`crate::records::record::diff_keyless`]) become one,
+/// from where the first started to where the last ended. A row that ends as it started is
+/// dropped, so the changes folder lists nothing for it.
+fn fold(moves: Vec<Move>) -> Vec<Move> {
+    let mut out: Vec<Move> = Vec::new();
+    for (table, key, from, to) in moves {
+        match out.iter_mut().find(|m| m.0 == table && m.1 == key) {
+            Some(m) => m.3 = to,
+            None => out.push((table, key, from, to)),
+        }
+    }
+    out.retain(|(_, _, from, to)| match (from, to) {
+        (None, None) => false,
+        (Some(f), Some(t)) => !same_row(f, t),
+        _ => true,
+    });
+    out
+}
+
 /// A new change's id (unique: the time to the nanosecond) and its time in seconds.
 fn new_step_id() -> (String, u64) {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -470,7 +490,7 @@ impl History {
                 }
             }
         }
-        Ok(out)
+        Ok(fold(out))
     }
 
     /// Write items already checked to be at their origin: the folder's files first (so a
@@ -622,6 +642,22 @@ mod tests {
             let back = json_to_cell(&cell_to_json(&v)).unwrap();
             assert_eq!(back, v, "{v:?}");
         }
+    }
+
+    #[test]
+    fn moves_of_one_row_fold_into_one() {
+        let row = |x: i64| -> Row { vec![("id".into(), Value::Int(1)), ("x".into(), Value::Int(x))] };
+        let key = |r: &Row| History::key_of(&[], r);
+        let t = String::from("t");
+        // A row deleted twice and put back once: nothing for the folder.
+        let a = row(5);
+        let gone = (t.clone(), key(&a), Some(a.clone()), None);
+        let back = (t.clone(), key(&a), None, Some(a.clone()));
+        assert!(fold(vec![gone.clone(), gone.clone(), back]).is_empty());
+        // Other rows are kept, in order.
+        let b = row(6);
+        let added = (t.clone(), key(&b), None, Some(b.clone()));
+        assert_eq!(fold(vec![added.clone(), gone.clone()]), vec![added, gone]);
     }
 
     #[test]

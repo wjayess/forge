@@ -9,8 +9,9 @@ import { GoTo } from "../../editor/spawns";
 import type { EditorSpec, Loaded } from "../../editor/spec";
 import { Translations } from "../../editor/translations";
 import { Choice, IdBox, MoneyBox, NumberBox, Tags, options } from "../../kit/boxes";
+import { scriptsAttachment } from "../../lists/scripts";
 import { Importance, Zone } from "./general";
-import { OFFER_EMOTES, Script, TURNIN_EMOTES } from "./more";
+import { OFFER_EMOTES, Scripts, TURNIN_EMOTES } from "./more";
 import { itemCells, Objectives, RowsBox } from "./objectives";
 import { WhoCanTake } from "./requirements";
 import { CHOICE, GIVEN, MaxLevelMoney, REPUTATION, RewardMoney, Xp } from "./rewards";
@@ -86,7 +87,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
     noun: "quest",
     plural: "quests",
     patches: { table: T, effective: (l) => l.effective ?? 0 },
-    attachments: [STARTERS],
+    attachments: [STARTERS, scriptsAttachment<Extra>()],
     tabs: [
       {
         name: "General",
@@ -345,8 +346,6 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                   </span>
                 ),
               },
-              { kind: "custom", rare: true, label: "Start script", help: "A quest_start_scripts id run when the quest is taken; 0 = none. Its steps are read only here.", draw: (c) => <Script c={c} col="StartScript" table="quest_start_scripts" /> },
-              { kind: "custom", rare: true, label: "Complete script", help: "A quest_end_scripts id run when it's turned in; 0 = none. Its steps are read only here.", draw: (c) => <Script c={c} col="CompleteScript" table="quest_end_scripts" /> },
             ],
             after: (c) => {
               const rc = rowCtx(c);
@@ -380,6 +379,12 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
               );
             },
             find: ["Emotes when offered", "Emotes when turned in", "Game events"],
+          },
+          {
+            title: "Scripts",
+            help: "What the quest makes happen when it's taken and when it's turned in: steps the server runs, by the second. Custom is the quest's own; Shared… one other quests run too.",
+            before: (c) => <Scripts c={c} />,
+            find: ["Start script", "Complete script"],
           },
         ],
       },

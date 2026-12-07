@@ -108,15 +108,6 @@ pub fn text(row: &Row, column: &str) -> String {
     }
 }
 
-/// A row's value for display in a read-only table (fractions kept).
-pub fn cell(row: &Row, column: &str) -> String {
-    match get(row, column) {
-        Some(Value::Float(f)) => format!("{f}"),
-        Some(Value::Double(d)) => format!("{d}"),
-        _ => text(row, column),
-    }
-}
-
 fn int_of(v: &Value) -> i64 {
     match v {
         Value::Int(i) => *i,
@@ -161,8 +152,11 @@ pub fn set_text(row: &mut Row, column: &str, s: &str) {
 }
 
 /// The history items that turn `before` into `after` for one table, rows matched by `pk` (every
-/// value when the table has no primary key).
+/// value when the table has no primary key: [`diff_keyless`]).
 pub fn diff(table: &str, pk: &[String], before: &[Row], after: &[Row]) -> Vec<Item> {
+    if pk.is_empty() {
+        return diff_keyless(table, before, after);
+    }
     let key = |r: &Row| History::key_json(&History::key_of(pk, r));
     let old: HashMap<String, &Row> = before.iter().map(|r| (key(r), r)).collect();
     let new: HashMap<String, &Row> = after.iter().map(|r| (key(r), r)).collect();
@@ -197,6 +191,36 @@ pub fn diff(table: &str, pk: &[String], before: &[Row], after: &[Row]) -> Vec<It
             _ => {}
         }
     }
+    items
+}
+
+/// [`diff`] for a table without a key (script steps): a row is its values, and a table may hold
+/// the same row twice. A row whose count is the same before and after is left alone; one whose
+/// count changed has every copy deleted and every new copy inserted (deletes first). The
+/// changes folder keys such a row by its values, so the deletes and inserts of one row cancel
+/// out there, and the game ends with exactly the copies asked for.
+pub fn diff_keyless(table: &str, before: &[Row], after: &[Row]) -> Vec<Item> {
+    let key = |r: &Row| History::key_json(&History::key_of(&[], r));
+    let count = |rows: &[Row]| {
+        let mut n: HashMap<String, usize> = HashMap::new();
+        for r in rows {
+            *n.entry(key(r)).or_default() += 1;
+        }
+        n
+    };
+    let (old, new) = (count(before), count(after));
+    let moved = |k: &String| old.get(k) != new.get(k);
+    let mut items: Vec<Item> = before
+        .iter()
+        .filter(|r| moved(&key(r)))
+        .map(|r| Item { table: table.into(), before: Some(r.clone()), after: None })
+        .collect();
+    items.extend(
+        after
+            .iter()
+            .filter(|r| moved(&key(r)))
+            .map(|r| Item { table: table.into(), before: None, after: Some(r.clone()) }),
+    );
     items
 }
 
@@ -316,6 +340,21 @@ mod tests {
         assert!(diff("t", &pk, &before, &before).is_empty());
         // Without a key, a changed row is a delete and an insert.
         assert_eq!(diff("t", &[], &before, &after).len(), 4);
+    }
+
+    #[test]
+    fn rows_without_a_key_are_counted() {
+        let (a, b) = (row(1, 5, 0.0), row(2, 5, 0.0));
+        // The same row twice, unchanged: nothing.
+        assert!(diff("t", &[], &[a.clone(), a.clone(), b.clone()], &[a.clone(), b.clone(), a.clone()]).is_empty());
+        // One copy of two removed: both go, one comes back (the folder's lines cancel out).
+        let items = diff("t", &[], &[a.clone(), a.clone(), b.clone()], &[a.clone(), b.clone()]);
+        let deletes = items.iter().filter(|i| i.after.is_none()).count();
+        let inserts = items.iter().filter(|i| i.before.is_none()).count();
+        assert_eq!((deletes, inserts), (2, 1));
+        assert!(items.iter().all(|i| i.before.as_ref().or(i.after.as_ref()) == Some(&a)));
+        // Deletes come before inserts.
+        assert!(items[0].after.is_none() && items[2].before.is_none());
     }
 
     #[test]

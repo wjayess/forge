@@ -8,6 +8,7 @@ import { CREATURE_TOPICS, creatureCall } from "./mock-creatures";
 import { addQuest, deleteQuest, QUEST_TOPICS, questCall, undoQuestAdd } from "./mock-quests";
 import { FACTION_TOPICS, factionCall } from "./mock-factions";
 import { GO_TOPICS, goCall } from "./mock-gameobjects";
+import { saveScripts, SCRIPT_TOPICS, scriptCall } from "./mock-scripts";
 import { addItem, ITEM_TOPICS, itemCall, undoAdd } from "./mock-items";
 import { SHELL_TOPICS, shellCall } from "./mock-shell";
 
@@ -127,8 +128,11 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
   if (m.t === "sub" && typeof m.topic === "string" && GO_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: GO_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && ITEM_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: ITEM_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && FACTION_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: FACTION_TOPICS[m.topic]() }, 200);
+  if (m.t === "sub" && typeof m.topic === "string" && SCRIPT_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: SCRIPT_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && SHELL_TOPICS[m.topic]) push(m.topic, structuredClone(SHELL_TOPICS[m.topic]()));
   if (m.t !== "call") return;
+  // A record's save carries the scripts edited beside it, whatever the record.
+  if (typeof m.fn === "string" && m.fn.endsWith(".save") && m.fn !== "script.save") saveScripts((m.args as any)?.scripts);
   const args = m.args as any;
   const reply = (value: unknown) => later({ t: "reply", id: m.id, ok: true, value });
   try {
@@ -201,6 +205,11 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
             history++;
             push("app", app());
             push("faction.catalog", FACTION_TOPICS["faction.catalog"]());
+          }) ??
+          scriptCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("script.catalog", SCRIPT_TOPICS["script.catalog"]());
           }) ??
           shellCall(m.fn as string, args, (topic) => push(topic, structuredClone(SHELL_TOPICS[topic]())));
         if (it) return void reply(it.value);

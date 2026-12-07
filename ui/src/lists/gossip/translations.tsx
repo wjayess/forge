@@ -5,7 +5,8 @@ import { int, newRow, RecordData, Row, rows, rowsMut, setText, text } from "../.
 import { LANGS } from "../../data/locales";
 import { Help } from "../../kit/basics";
 import { TextArea } from "../../kit/boxes";
-import { BROADCAST_LOCALES, broadcastIds, btRow, Edit, OPTION_LOCALES, OPTIONS } from "./shared";
+import { BROADCAST_LOCALES, btRow } from "../broadcast";
+import { broadcastIds, Edit, OPTION_LOCALES, OPTIONS } from "./shared";
 
 /** Every English text (greetings, options) with a box for its words in the picked language;
  *  a locales row is made once something is typed. */

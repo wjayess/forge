@@ -31,7 +31,7 @@ saying what it holds.
 src/
   main.tsx            start: windows, keys, the bridge
   bridge.ts           talking to forge: call(), send(), on(), useTopic() (the Bridge)
-  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-factions.ts, mock-shell.ts)
+  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-factions.ts, mock-scripts.ts, mock-shell.ts)
   data/record.ts      a record's rows and typed values (int, float, text, setInt, …)
   data/names.ts       names every editor looks ids up in (spells, factions, quests, locks, lists)
   data/targets.ts     every editor an id can open (TARGETS): a new editor adds its line here
@@ -46,7 +46,8 @@ src/
     boxes.tsx         NumberBox, TextBox, Slider, Choice (+ options(pairs)), IdBox (🔍), NextFreeId, Lookup,
                       MoneyBox (g/s/c), Tags (flags), Check, SearchBox (every search)
     layout.tsx        FieldRow, Section, Other, Tabs + Find a field
-    listbox.tsx       ListBox + Col: anything holding several things
+    listbox.tsx       ListBox + Col: anything holding several things (aside: a panel beside
+                      the rows, about the `marked` one)
     opener.tsx        what an id opens: Target (its editor), ✏ after the name and "✚ New …"
                       at the end of its search (a Lookup made with a Target)
     recordlist.tsx    RecordList: an editor's searchable list on the left
@@ -106,7 +107,13 @@ src/
                       (GossipBox), greetings, options, translations, shared
     trade.tsx         Sells / Teaches (own rows, a shared list, or another creature's rows)
     spells.tsx        a creature's spell list (8 slots: spell, chance, target, timing)
-    ai.tsx            a creature's AI events (EventAI: when, how often, which scripts)
+    ai.tsx            a creature's AI events (EventAI: when, how often, what each does)
+    broadcast.tsx     broadcast texts (the words creatures say): new, copied, Words in place
+    scripts/          a script in place (ScriptBox: Custom │ Shared…, its steps): index.tsx,
+                      steps (the list box, the inspector beside it), step (a step's line,
+                      `sentence`, and its `Inspector`), shared (what a step can
+                      do, the side, scriptsAttachment; ScriptLink and useScriptsRead for a
+                      line that opens one)
   editors/            one folder per editor
     <kind>/index.tsx  the window: one defineEditor
     <kind>/shared.tsx what forge sends, the names, the kind's rules
@@ -121,6 +128,7 @@ src/
                       saved to the server's tables and the client's Faction / FactionTemplate
     quest/            + general, startEnd, requirements, objectives, rewards, more; its
                       wizard is the six-step New quest
+    script/           every script of every table (its id is table + id packed: shownId)
   shell/              forge's own shell (not editors)
     bar.tsx           the bar at the top: Edit ▾, World ▾, Windows ▾ (Editors ⏵, Minimap,
                       Settings…), Help ▾, where the camera is, Changes (N), ▶ ↻ ■

@@ -5,13 +5,20 @@ use crate::records::quests::{self, NewQuest, QuestRecord, QuestSummary};
 
 pub struct Quest;
 
+/// What a quest's save carries besides its rows.
+pub struct QuestSave {
+    /// The items that start it, as edited.
+    pub starters: Vec<u32>,
+    /// Its start and end scripts, edited with it.
+    pub scripts: Vec<crate::records::scripts::ScriptSave>,
+}
+
 impl RecordKind for Quest {
     const NAME: &'static str = "quest";
     const PLURAL: &'static str = "quests";
     type Loaded = QuestRecord;
     type Catalog = Vec<QuestSummary>;
-    /// The items that start it, as edited.
-    type Save = Vec<u32>;
+    type Save = QuestSave;
     type New = NewQuest;
 
     fn id(loaded: &QuestRecord) -> u32 {
@@ -30,12 +37,13 @@ impl RecordKind for Quest {
         quests::load(&mut s.conn, &s.world, s.patch, id)
     }
 
-    fn save(s: &mut Session, before: &QuestRecord, after: &Record, starters: &Vec<u32>, label: &str) -> Result<Saved, HistoryError> {
-        let items = quests::save_items(&mut s.history, &mut s.conn, before, after, starters)?;
+    fn save(s: &mut Session, before: &QuestRecord, after: &Record, with: &QuestSave, label: &str) -> Result<Saved, HistoryError> {
+        let mut items = quests::save_items(&mut s.history, &mut s.conn, before, after, &with.starters)?;
+        items.extend(crate::records::scripts::saves_items(&mut s.history, &mut s.conn, &with.scripts)?);
         Ok(Saved { rows: s.record_save::<Self>(label, &items)?, id: before.entry })
     }
 
-    fn after_save(s: &mut Session, saved: &Saved, _: &Vec<u32>, label: &str) {
+    fn after_save(s: &mut Session, saved: &Saved, _: &QuestSave, label: &str) {
         s.changed(saved.message(label));
     }
 

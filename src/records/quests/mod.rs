@@ -7,7 +7,8 @@
 //! `…_involvedrelation`), an explore trigger (`areatrigger_involvedrelation`), events
 //! (`game_event_quest`) and translations (`locales_quest`). Items that start it
 //! (`item_template.start_quest`) are item rows, changed on save from a list of item entries.
-//! Start/complete scripts and where required items drop are read for display only.
+//! Where required items drop is read for display only. Its start and complete scripts are
+//! edited beside it (`records::scripts`), saved in its change.
 
 pub mod delete;
 pub mod reward_data;
@@ -64,8 +65,6 @@ pub struct QuestRecord {
     pub record: Record,
     /// Items whose effective row starts this quest.
     pub item_starters: Vec<u32>,
-    /// `quest_start_scripts` / `quest_end_scripts` rows for its StartScript / CompleteScript.
-    pub scripts: Vec<(String, Vec<Row>)>,
     pub drops: Vec<DropSource>,
     /// The server's patch (`WowPatch`): which `quest_template` row it uses.
     pub patch: u32,
@@ -145,7 +144,6 @@ pub fn load(
             .into_iter()
             .map(|(e, _)| e)
             .collect(),
-        scripts: Vec::new(),
         drops: Vec::new(),
         patch,
     };
@@ -153,24 +151,6 @@ pub fn load(
         .effective()
         .map(|i| out.record.rows("quest_template")[i].clone())
         .unwrap_or_default();
-    for (table, column) in [
-        ("quest_start_scripts", "StartScript"),
-        ("quest_end_scripts", "CompleteScript"),
-    ] {
-        let id = record::int(&main, column);
-        if id > 0 && crate::records::sql::has_column(conn, world, table, "id")? {
-            let rows = read_rows(
-                conn,
-                &format!(
-                    "SELECT * FROM {}.{} WHERE `id` = ? ORDER BY `delay`",
-                    q(world),
-                    q(table)
-                ),
-                vec![Value::from(id)],
-            )?;
-            out.scripts.push((table.to_string(), rows));
-        }
-    }
     let wanted: Vec<u32> = (1..=4)
         .flat_map(|i| {
             [

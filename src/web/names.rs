@@ -9,7 +9,8 @@
 //! - `names.factions`: every faction template `[id, name, reaction, colour, faction]`, the
 //!   reaction as the world colours a creature of it ([`crate::world::reaction::faction_tint`]),
 //!   and the faction it is a template of (its ✏ opens that faction);
-//! - `names.items`: every item's name (the item catalog, asked for when first watched).
+//! - `names.items`: every item's name (the item catalog, asked for when first watched);
+//! - `names.objects`: every gameobject's name (the templates the world loaded).
 //!
 //! And the lock box's call: `lock.load {id}` → `{row, missing, users, blank}`: the lock's row of
 //! `Lock.dbc` (as typed cells), who else uses it (`[[what, entry, name]]`), and an empty lock row
@@ -52,6 +53,7 @@ pub struct WebNames {
     locks: Topic,
     factions: Topic,
     items: Topic,
+    objects: Topic,
     /// `lock.load` calls waiting for the table or the lock's users: (call, id).
     lock_loads: Vec<(u64, u32)>,
 }
@@ -95,6 +97,7 @@ pub fn drive(
             Some("lock.catalog") => &mut st.locks,
             Some("names.factions") => &mut st.factions,
             Some("names.items") => &mut st.items,
+            Some("names.objects") => &mut st.objects,
             _ => continue,
         };
         t.open = watch;
@@ -140,6 +143,15 @@ pub fn drive(
     if !items.items.is_empty() && st.items.due((stamp(&items), 0)) {
         let all: Vec<Value> = items.items.iter().map(|i| json!([i.entry, i.name])).collect();
         out.push("names.items", Value::Array(all));
+    }
+    if !db.templates.is_empty() && st.objects.due((stamp(&db.templates), 0)) {
+        let all: Vec<Value> = db
+            .templates
+            .iter()
+            .filter(|t| t.kind == crate::records::spawns::SpawnKind::GameObject)
+            .map(|t| json!([t.entry, t.name]))
+            .collect();
+        out.push("names.objects", Value::Array(all));
     }
     // The reactions need FactionTemplate.dbc read (it comes after startup, and again after the
     // faction tables change).

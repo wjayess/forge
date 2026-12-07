@@ -1,23 +1,23 @@
 // What every part of the gossip box uses: a menu's tables, what forge reads beside them, the
 // changes the box makes to their rows (a new greeting or option, words copied to be its own,
-// texts nothing shows any more dropped), and what stands beside a condition and a script.
+// texts nothing shows any more dropped), and what stands beside a condition.
 
 import { int, newRow, RecordData, rows, rowsMut, setFloat, setInt, setText, text } from "../../data/record";
 import { Host, kindBlockers, ListsSide, sideOf, update } from "../attached";
+import { BROADCAST, BROADCAST_LOCALES, newBroadcast, reserveBroadcasts } from "../broadcast";
 
 export const KIND = "gossip";
 export const MENU = "gossip_menu";
 export const OPTIONS = "gossip_menu_option";
 export const OPTION_LOCALES = "locales_gossip_menu_option";
 export const NPC_TEXT = "npc_text";
-export const BROADCAST = "broadcast_text";
-export const BROADCAST_LOCALES = "locales_broadcast_text";
+/** What a greeting or option runs (edited in place: lists/scripts/). */
+export const SCRIPTS = "gossip_scripts";
 export const VARIANTS = 8;
 
 /** What forge reads about a menu besides its rows (src/web/lists.rs `gossip_json`). */
 export type GossipInfo = {
   conditions: Record<string, string>;
-  scripts: Record<string, string[]>;
   text_others: Record<string, number[]>;
   broadcast_others: Record<string, number>;
   poi: Record<string, string>;
@@ -34,7 +34,6 @@ export type GossipInfo = {
 export const GOSSIP_HELP =
   "What it says when talked to (gossip_menu, gossip_menu_option): its greeting texts and the options under them. An option that opens another menu has ⏵: it opens that menu here (⏴ Back returns). Custom = its own menu; Shared… = a menu others show too (a change then asks whether it's for all of them or just this one). A menu another menu opens may be shared too: its first change asks the same.";
 
-export const btRow = (d: RecordData, b: number) => rows(d, BROADCAST).find((r) => int(r, "entry") === b);
 export const textRow = (d: RecordData, t: number) => rows(d, NPC_TEXT).find((r) => int(r, "ID") === t);
 
 /** How many places in this menu's rows show broadcast text `b`. */
@@ -54,29 +53,6 @@ export function dropIfUnused(d: RecordData, info: GossipInfo, b: number) {
   for (const t of [BROADCAST, BROADCAST_LOCALES]) {
     const list = rowsMut(d, t);
     list.splice(0, list.length, ...list.filter((r) => int(r, "entry") !== b));
-  }
-}
-
-export function newBroadcast(d: RecordData, b: number, male: string): boolean {
-  const r = newRow(d, BROADCAST, { entry: b });
-  if (!r) return false;
-  setText(r, "male_text", male);
-  rowsMut(d, BROADCAST).push(r);
-  return true;
-}
-
-/** A copy of broadcast text `b` (and its translations) as `to`. */
-export function copyBroadcast(d: RecordData, b: number, to: number) {
-  const r = btRow(d, b);
-  if (!r) return;
-  const c = structuredClone(r);
-  setInt(c, "entry", to);
-  rowsMut(d, BROADCAST).push(c);
-  const l = rows(d, BROADCAST_LOCALES).find((x) => int(x, "entry") === b);
-  if (l) {
-    const lc = structuredClone(l);
-    setInt(lc, "entry", to);
-    rowsMut(d, BROADCAST_LOCALES).push(lc);
   }
 }
 
@@ -116,15 +92,13 @@ kindBlockers.set(KIND, (d) =>
   rows(d, OPTIONS).some((r) => int(r, "option_broadcast_text") === 0 && text(r, "option_text").trim() === "") ? "Give every option a text" : null,
 );
 
-/** New text ids, handed out before Save (one counter for every menu of the save). */
+/** New text ids, handed out before Save (one counter for every menu of the save; broadcast
+ *  texts share theirs with the scripts', lists/broadcast.ts). */
 export function reserve(h: Host, info: GossipInfo, texts: number, broadcasts: number): { text: number; broadcast: number } {
   const s = sideOf(h.c);
-  const a = {
-    text: Math.max(s.alloc?.text ?? 0, info.next_text),
-    broadcast: Math.max(s.alloc?.broadcast ?? 0, info.next_broadcast),
-  };
-  update(h.c.setSide, (st: ListsSide) => ({ ...st, alloc: { text: a.text + texts, broadcast: a.broadcast + broadcasts } }));
-  return a;
+  const text = Math.max(s.alloc?.text ?? 0, info.next_text);
+  update(h.c.setSide, (st: ListsSide) => ({ ...st, alloc: { text: text + texts } }));
+  return { text, broadcast: reserveBroadcasts(h.c, info.next_broadcast, broadcasts) };
 }
 
 /** How a part of the box changes the menu's rows; resolves with whether it was changed (a
@@ -135,15 +109,4 @@ export type Edit = (fn: (d: RecordData) => void) => Promise<boolean>;
 export function conditionText(info: GossipInfo, c: number) {
   if (c === 0) return null;
   return <span className="weak">{info.conditions[c] ?? "(described after Save)"}</span>;
-}
-
-/** The script a greeting or option runs, its steps on hover (read only). */
-export function scriptText(info: GossipInfo, s: number, what: string) {
-  if (s === 0) return null;
-  const steps = info.scripts[s];
-  return (
-    <span className="weak" title={`gossip_scripts (read only):\n${steps ? steps.join("\n") : "No steps found"}`}>
-      {`${what} script ${s}`}
-    </span>
-  );
 }

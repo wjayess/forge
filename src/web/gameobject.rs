@@ -78,11 +78,9 @@ fn row_type(rec: &Record, row: usize) -> i64 {
 }
 
 impl Kind for GameObject {
-    /// The row the server uses, the quests it starts and ends, its event scripts' steps, and
-    /// what makes a "Quest only" object usable.
+    /// The row the server uses, the quests it starts and ends, and what makes a "Quest only"
+    /// object usable.
     fn extra(rec: &GoRecord) -> Value {
-        let scripts: serde_json::Map<String, Value> =
-            rec.scripts.iter().map(|(k, v)| (k.to_string(), json!(v))).collect();
         let loot: serde_json::Map<String, Value> = rec
             .quest_use
             .loot
@@ -94,7 +92,6 @@ impl Kind for GameObject {
             "effective": rec.effective(),
             "starts": rec.starts,
             "ends": rec.ends,
-            "scripts": scripts,
             "quest_use": { "loot": loot, "objective_of": rec.quest_use.objective_of },
             "objective_of": rec.objective_of,
         })
@@ -123,7 +120,7 @@ impl Kind for GameObject {
             columns.push((lists::GOSSIP.key, c));
         }
         let lists = to_saves(sh.lists, args, Owner::Object, before.entry, row, &columns)?;
-        Ok(Attachments { lists, lock: lock_save(args, TEMPLATE, row)?, pages: pages_save(args, TEMPLATE, row)? })
+        Ok(Attachments { lists, lock: lock_save(args, TEMPLATE, row)?, pages: pages_save(args, TEMPLATE, row)?, scripts: super::script::scripts_save(args)? })
     }
 
     /// The wizard's values: name, type, model, size, faction (the id is picked again by the

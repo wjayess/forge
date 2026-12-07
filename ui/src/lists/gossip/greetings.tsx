@@ -1,16 +1,21 @@
 // The gossip box's Greetings: a framed box per text the menu can say (its condition, its
-// script, its variants with their chances and words).
+// script, its variants with their chances and words). A greeting's script opens in its frame.
 
 import { useState } from "react";
-import { float, int, RecordData, Row, rows, rowsMut, setFloat, setInt, setText, text } from "../../data/record";
+import { float, int, RecordData, Row, rows, rowsMut, setFloat, setInt } from "../../data/record";
 import { Copy, Help } from "../../kit/basics";
-import { NumberBox, TextArea } from "../../kit/boxes";
+import { NumberBox } from "../../kit/boxes";
 import { Host } from "../attached";
-import { addGreeting, BROADCAST, btRow, conditionText, copyBroadcast, dropIfUnused, Edit, elsewhere, GossipInfo, MENU, newBroadcast, NPC_TEXT, reserve, scriptText, textRow, VARIANTS } from "./shared";
+import { newBroadcast, Words } from "../broadcast";
+import { ScriptBox, ScriptLink, useScriptsRead } from "../scripts";
+import { addGreeting, conditionText, dropIfUnused, Edit, elsewhere, GossipInfo, MENU, NPC_TEXT, reserve, SCRIPTS, textRow, VARIANTS } from "./shared";
 
 export function Greetings(p: { h: Host; d: RecordData; id: number; info: GossipInfo; edit: Edit }) {
   const { h, d, info, edit } = p;
   const menus = rows(d, MENU);
+  // The greeting whose script is open in its frame (by its place).
+  const [open, setOpen] = useState<number | null>(null);
+  useScriptsRead(h.c, SCRIPTS, menus.map((m) => int(m, "script_id")));
   return (
     <>
       <span className="row">
@@ -28,9 +33,10 @@ export function Greetings(p: { h: Host; d: RecordData; id: number; info: GossipI
               <Copy text={String(t)} />
               <span>{cond === 0 ? "· shown by default; condition" : "· shown when condition"}</span>
               <NumberBox value={cond} min={0} max={16_777_215} onChange={(v) => void edit((x) => setInt(rowsMut(x, MENU)[i], "condition_id", v))} />
-              <Help text={'Condition: a conditions id that must hold for this greeting to show; 0 = the default one. Conditions are edited elsewhere. "starts script N": a gossip_scripts id run when it shows (steps on hover, read only).'} />
+              <Help text={'Condition: a conditions id that must hold for this greeting to show; 0 = the default one. Conditions are edited elsewhere. "and does": its script (gossip_scripts), steps the server runs when it shows; ⏵ opens them here, + Script makes one.'} />
               {conditionText(info, cond)}
-              {scriptText(info, int(m, "script_id"), "· starts")}
+              <span className="weak">· and does</span>
+              <ScriptLink c={h.c} table={SCRIPTS} id={int(m, "script_id")} on={open === i} onToggle={() => setOpen(open === i ? null : i)} />
               <button
                 className="icon"
                 title="Remove this greeting"
@@ -75,6 +81,23 @@ export function Greetings(p: { h: Host; d: RecordData; id: number; info: GossipI
               </span>
             )}
             <Variants h={h} d={d} t={t} info={info} edit={edit} />
+            {open === i && (
+              <ScriptBox
+                c={h.c}
+                me={{ kind: "menu", id: p.id }}
+                name={`menu ${p.id}`}
+                table={SCRIPTS}
+                slot={`gossip:${p.id}:greeting:${t}`}
+                current={int(m, "script_id")}
+                setColumn={(x) => edit((y) => setInt(rowsMut(y, MENU)[i], "script_id", x))}
+                title={`When greeting ${t} shows`}
+                notes={
+                  <button className="icon" title="Close its steps" onClick={() => setOpen(null)}>
+                    ✖
+                  </button>
+                }
+              />
+            )}
           </div>
         );
       })}
@@ -113,11 +136,11 @@ function Variants(p: { h: Host; d: RecordData; t: number; info: GossipInfo; edit
         const b = Math.max(0, int(nt, `BroadcastTextID${s}`));
         const words = (
           <Words
-            h={h}
             d={d}
             b={b}
-            info={info}
+            others={elsewhere(d, info, b)}
             edit={edit}
+            newId={() => reserve(h, info, 0, 1).broadcast}
             onCopy={(to) => void withText((r) => setInt(r, `BroadcastTextID${s}`, to))}
           />
         );
@@ -176,74 +199,5 @@ function Variants(p: { h: Host; d: RecordData; t: number; info: GossipInfo; edit
         </span>
       )}
     </>
-  );
-}
-
-/** A broadcast text's words: the text (as many lines as it needs), the female players' text
- *  when it differs, and a note when it's used elsewhere ("Make its own copy"). */
-function Words(p: { h: Host; d: RecordData; b: number; info: GossipInfo; edit: Edit; onCopy(to: number): void }) {
-  const { h, d, b, info, edit } = p;
-  const [asked, setAsked] = useState(false);
-  const r = btRow(d, b);
-  if (!r) return <span className="red">{`Text ${b} is missing from broadcast_text`}</span>;
-  const male = text(r, "male_text");
-  const female = text(r, "female_text");
-  const same = female === "" || female === male;
-  const n = elsewhere(d, info, b);
-  const withRow = (fn: (x: Row) => void) =>
-    edit((x) => {
-      const y = rowsMut(x, BROADCAST).find((z) => int(z, "entry") === b);
-      if (y) fn(y);
-    });
-  return (
-    <div className="col" style={{ alignItems: "stretch" }}>
-      <span className="row wrap">
-        <span className="weak">{`text ${b}`}</span>
-        <Copy text={String(b)} />
-        {n > 0 && (
-          <>
-            <span className="amber">{n === 1 ? "also used in 1 other place" : `also used in ${n} other places`}</span>
-            <Help text="These words are also used elsewhere (other menus, scripts' lines): an edit changes them there too. Make its own copy gives this place the same words under a new id." />
-            <button
-              className="small"
-              title="The same words under a new id, used only here"
-              onClick={() => {
-                const ids = reserve(h, info, 0, 1);
-                void edit((x) => copyBroadcast(x, b, ids.broadcast)).then((done) => done && p.onCopy(ids.broadcast));
-              }}
-            >
-              Make its own copy
-            </button>
-          </>
-        )}
-      </span>
-      <TextArea
-        value={male}
-        rows={1}
-        onChange={(v) =>
-          void withRow((x) => {
-            setText(x, "male_text", v);
-            // Female text the same as the male (or none): it follows the male text.
-            if (same && female !== "") setText(x, "female_text", v);
-          })
-        }
-      />
-      {!same || asked ? (
-        <>
-          <span className="weak">For female players:</span>
-          <TextArea value={female} rows={1} onChange={(v) => void withRow((x) => setText(x, "female_text", v))} />
-        </>
-      ) : (
-        <span className="row">
-          <button
-            className="small"
-            title={'Some lines change with the player\'s gender ("sir" / "madam")'}
-            onClick={() => void withRow((x) => setText(x, "female_text", male)).then((done) => done && setAsked(true))}
-          >
-            + Add words for female players
-          </button>
-        </span>
-      )}
-    </div>
   );
 }

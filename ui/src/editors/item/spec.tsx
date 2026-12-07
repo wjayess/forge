@@ -10,6 +10,7 @@ import { FieldRow } from "../../kit/layout";
 import { listsAttachment } from "../../lists/attached";
 import { lockAttachment } from "../../lists/lock";
 import { PAGES_HELP, PagesBox, pagesAttachment } from "../../lists/pages";
+import { scriptsAttachment } from "../../lists/scripts";
 import { ComesFrom, Contents } from "./contents";
 import { SoundButton, WhoCanUse } from "./general";
 import { DAMAGE_N, Extra, isWeapon, LOCALES, Names, RC, row, setRow, State, T } from "./shared";
@@ -27,7 +28,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
     noun: "item",
     plural: "items",
     patches: { table: T, effective: (l) => l.effective ?? 0 },
-    attachments: [listsAttachment<Extra>("item"), lockAttachment<Extra>("item", "lock_id"), pagesAttachment<Extra>("item", "page_text")],
+    attachments: [listsAttachment<Extra>("item"), lockAttachment<Extra>("item", "lock_id"), pagesAttachment<Extra>("item", "page_text"), scriptsAttachment<Extra>()],
     canDelete: true,
     newHover: "Make an item step by step (starting from the one open)",
     tabs: [

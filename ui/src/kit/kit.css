@@ -234,6 +234,17 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .lb-tr > :last-child, .lb-th.last { padding-right: 10px; }
 .lb-tr.odd > * { background: var(--stripe); }
 .lb-tr.picked > * { background: var(--select); color: var(--strong); }
+/* The row a side panel is about, while no row is picked (the reclist's dull blue). */
+.lb-tr.marked > * { background: #3a4a55; color: var(--strong); }
+/* A side panel beside the rows (the script box's inspector); under them when narrow. */
+.lb-split { container-type: inline-size; }
+.lb-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+.lb-in > .lb-grid { align-content: start; }
+.lb-aside { border-left: 1px solid var(--line); padding: 6px 10px; min-width: 0; --label-w: 110px; }
+@container (max-width: 640px) {
+  .lb-in { grid-template-columns: minmax(0, 1fr); }
+  .lb-aside { border-left: 0; border-top: 1px solid var(--line); }
+}
 .lb-n { background: transparent; color: var(--weak); text-align: right; border-radius: 0; min-width: 2.2em; }
 .lb-n:hover:not(:disabled) { background: transparent; color: var(--strong); }
 .lb-tr > .lb-td { overflow: hidden; min-width: 0; display: flex; align-items: center; padding-left: 10px; }

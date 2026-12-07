@@ -14,6 +14,9 @@ export type ListItem = {
   lc: string;
   /** More about it, on hover. */
   more?: string;
+  /** Its id as shown, when that isn't `id` (a script: its own id, `id` being its table and
+   *  id packed into one number). */
+  shown?: string;
   color?: string;
 };
 
@@ -47,8 +50,9 @@ export function RecordList(props: {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return props.items;
-    const exact = props.items.filter((it) => String(it.id) === q);
-    return exact.concat(props.items.filter((it) => String(it.id) !== q && it.lc.includes(q)));
+    const isId = (it: ListItem) => (it.shown ?? String(it.id)) === q;
+    const exact = props.items.filter(isId);
+    return exact.concat(props.items.filter((it) => !isId(it) && it.lc.includes(q)));
   }, [props.items, query]);
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -181,7 +185,7 @@ export function RecordList(props: {
               style={{ top: (first + k) * ROW_H, color: it.id === lit ? undefined : it.color }}
               onClick={() => open(it.id)}
             >
-              <span className="rec-id">{it.id}</span>
+              <span className="rec-id">{it.shown ?? it.id}</span>
               <Cut more={it.more}>{it.text}</Cut>
             </div>
           ))}

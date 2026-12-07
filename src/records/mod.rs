@@ -16,14 +16,18 @@
 //!   edited inside the record that names them (`gossip`, and `loot_suggest` for Suggest);
 //! - [`locks`]: `Lock.dbc` rows, edited inside the object or item that names them;
 //! - [`pages`]: readable text (`page_text`), edited inside the item or object that shows it;
+//! - [`scripts`]: script steps (`*_scripts`), edited inside what runs them or in the Scripts
+//!   editor (`commands`: what a step can do);
 //! - [`spawns`]: a spawn's rows (add, move, delete, with everything that hangs off it).
 //!
 //! Shared by the kinds: [`delete`] (the plan a delete fills in: what goes, what else changes,
-//! what blocks it) and [`sql`] (the next free id, whether a table has a column…).
+//! what blocks it), [`sql`] (the next free id, whether a table has a column…) and [`broadcast`]
+//! (the words creatures say, shown by gossip and scripts alike).
 //!
 //! None of these writes anything: each returns the rows to change as
 //! [`crate::changes::history::Item`]s, and the database worker ([`crate::db`]) records them.
 
+pub mod broadcast;
 pub mod creatures;
 pub mod delete;
 pub mod displays;
@@ -35,6 +39,7 @@ pub mod locks;
 pub mod pages;
 pub mod quests;
 pub mod record;
+pub mod scripts;
 pub mod spawns;
 pub mod sql;
 

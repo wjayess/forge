@@ -1,6 +1,6 @@
-// The gameobject editor's part of the stand-in for forge (mock.ts): two made-up objects (a
-// chest with loot and a lock, a quest giver with a gossip menu), their type data and the names
-// the editor looks up. Only reached outside forge.
+// The gameobject editor's part of the stand-in for forge (mock.ts): three made-up objects (a
+// chest with loot and a lock, a quest giver with a gossip menu, a lever whose use starts an
+// event), their type data and the names the editor looks up. Only reached outside forge.
 
 type Cell = null | { i: number } | { u: number } | { f: number } | { s: string };
 type WRow = [string, Cell][];
@@ -14,6 +14,7 @@ function go(entry: number, name: string, type: number, display: number, set: Rec
 const objects = new Map<number, WRow>([
   [2843, go(2843, "Battered Chest", 3, 10, { data0: 57, data1: 2843, flags: 4, mingold: 50, maxgold: 200 })],
   [31, go(31, "Old Lion Statue", 2, 23, { data3: 1290 })],
+  [300, go(300, "Rusty Lever", 10, 21, { data2: 77 })],
 ]);
 const TYPES = {
   types: [
@@ -49,7 +50,6 @@ function load(id: number) {
     effective: 0,
     starts: id === 31 ? [176] : [],
     ends: id === 31 ? [176] : [],
-    scripts: {},
     quest_use: { loot: { 2843: [[5498, "Small Lustrous Pearl"]] }, objective_of: [] },
     objective_of: [],
     record: {
@@ -100,7 +100,7 @@ export function goCall(fn: string, args: any): { value: unknown } | null {
             users: [{ kind: "object", id: 31, name: "Old Lion Statue", text: "Old Lion Statue (object 31)" }],
             references: [],
             gossip: {
-              conditions: {}, scripts: {}, text_others: {}, broadcast_others: { 5000: 2 }, poi: {}, next_text: 900000, next_broadcast: 900000,
+              conditions: {}, text_others: {}, broadcast_others: { 5000: 2 }, poi: {}, next_text: 900000, next_broadcast: 900000,
               icons: [[0, "Chat"], [1, "Vendor"], [2, "Taxi"]],
               actions: [[1, "Talk", 1, 0], [3, "Sell", 128, 1]],
               npc_flags: [[1, "Gossip"], [128, "Vendor"]],

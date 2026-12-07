@@ -104,7 +104,7 @@ impl Kind for Item {
             return Err("the patch row edited is gone".into());
         }
         let lists = to_saves(sh.lists, args, Owner::Item, before.entry, row, COLUMNS)?;
-        Ok(Attachments { lists, lock: lock_save(args, TEMPLATE, row)?, pages: pages_save(args, TEMPLATE, row)? })
+        Ok(Attachments { lists, lock: lock_save(args, TEMPLATE, row)?, pages: pages_save(args, TEMPLATE, row)?, scripts: super::script::scripts_save(args)? })
     }
 
     /// The wizard's values; `like`: the open item's entry, whose look and how it's held (never

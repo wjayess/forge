@@ -70,7 +70,6 @@ function load(id: number) {
     patch: 10,
     effective: 0,
     item_starters: id === 176 ? [1307] : [],
-    scripts: id === 176 ? { quest_start_scripts: [["0", "0", "Dughan says a line"], ["2000", "1", "Dughan points"]] } : {},
     drops: id === 176 ? [[1931, false, 448, 100, true]] : [],
     record: {
       parts: [

@@ -1,21 +1,25 @@
 // A creature's AI events, edited in place (creature_ai_events, always its own, under its
 // entry; VMaNGOS EventAI, which only runs while its AI is "EventAI"). An event is when (a type
-// and its values), how often (a chance, a repeat timer) and what it does: up to three
-// creature_ai_scripts ids, whose steps show on hover (read only: that table has no key forge
-// could undo by). Times are stored in milliseconds and shown in seconds. Saved with the
-// creature like its loot lists (listsAttachment).
+// and its values), how often (a chance, a repeat timer) and what it does: up to three actions,
+// each a script (creature_ai_scripts) whose steps are edited in a box under the events (⏵ on
+// the action; lists/scripts/). Times are stored in milliseconds and shown in seconds. Saved
+// with the creature like its loot lists (listsAttachment; the scripts: scriptsAttachment).
 //
 //   <AiEventsBox h={host} ai={ai_name} useEventAi={…} spells={lookup} />
 
-import { ReactNode } from "react";
-import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setPair, setText, text, trim } from "../data/record";
+import { ReactNode, useState } from "react";
+import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setPair, setText, trim } from "../data/record";
 import { Copy } from "../kit/basics";
-import { Check, Choice, IdBox, Lookup, NumberBox, Tags, TextBox } from "../kit/boxes";
+import { Check, Choice, IdBox, Lookup, NumberBox, Tags } from "../kit/boxes";
 import { Col, ListBox } from "../kit/listbox";
 import { editTop, Host, kindBlockers, ListWaiting, useTopList } from "./attached";
+import { ScriptBox, ScriptLink, useScriptsRead } from "./scripts";
 
 const KIND = "ai_events";
 const TABLE = "creature_ai_events";
+const SCRIPTS = "creature_ai_scripts";
+const ACTIONS = [1, 2, 3];
+const action = (k: number) => `action${k}_script`;
 
 /** What an event value is: a percent, a spell, yards, a number, yes/no, or who it sees. */
 type P = "pct" | "spell" | "yd" | "num" | "yesno" | "who";
@@ -83,16 +87,20 @@ const WHO = ["anyone", "hostile", "not hostile"];
 const TIMER: [number, number][] = [[1, 5000], [2, 10000], [3, 10000], [4, 15000]];
 
 export const AI_HELP =
-  "What it does when something happens (EventAI, creature_ai_events): each event, when its moment comes, runs up to three scripts (creature_ai_scripts, read only here). They only run while its AI (above) is EventAI. Always its own, kept under its entry; times are seconds.";
+  "What it does when something happens (EventAI, creature_ai_events): each event, when its moment comes, does up to three actions (each a script, creature_ai_scripts: ⏵ opens its steps under the events). They only run while its AI (above) is EventAI. Always its own, kept under its entry; times are seconds.";
 
 const COLUMNS: Col[] = [
   {
     heading: "When",
-    help: "What sets the event off: in combat on a timer, its health in a range, a spell hitting it, its death and so on; the values under it depend on the type.\nfirst after: seconds before it can first happen (a random time between the two).\nrepeats every: seconds before it can happen again; off = once, until the creature resets (leaves combat, respawns).\nThe note says what the event is for (the server doesn't use it).",
-    fill: true,
+    help: "What sets the event off: in combat on a timer, its health in a range, a spell hitting it, its death and so on; the values under it depend on the type.\nfirst after: seconds before it can first happen (a random time between the two).\nrepeats every: seconds before it can happen again; off = once, until the creature resets (leaves combat, respawns).",
   },
   { heading: "Chance", help: "The chance it happens each time it could." },
-  { heading: "Does", help: "Up to three creature_ai_scripts ids, run in order; 0 = none. A script's steps show on hover (read only here)." },
+  {
+    heading: "Does",
+    help: "Up to three actions, done in order (or one of them at random, with that limit). Each is a script: ⏵ opens its steps under the events; + Action adds one.",
+    // The widest room goes to the actions, so Chance sits right after When.
+    fill: true,
+  },
   {
     heading: "Limits",
     help: "Runs one script at random: only one of its three scripts runs.\nNot while casting: waits while the creature casts.\nCooldown only if it worked: the repeat timer restarts only when a script ran.\nDebug builds only: never on a normal server.\n\nnot in: the phases (set by its scripts) in which it never happens.\nonly if: a conditions id that must hold; 0 = none.",
@@ -103,11 +111,9 @@ const p = (n: number) => `event_param${n}`;
 const typeOf = (r: Row) => TYPES.find((x) => x.id === int(r, "event_type"));
 
 kindBlockers.set(KIND, (d: RecordData) => {
-  for (const r of rows(d, TABLE)) {
-    const id = int(r, "id");
-    if ([1, 2, 3].every((k) => int(r, `action${k}_script`) === 0)) return `AI event ${id} does nothing: give it a script (Behaviour › AI events)`;
-  }
-  return null;
+  // Named by its place in the list: the box shows no ids.
+  const at = rows(d, TABLE).findIndex((r) => ACTIONS.every((k) => int(r, action(k)) === 0));
+  return at < 0 ? null : `AI event ${at + 1} does nothing: give it an action (Behaviour › AI events)`;
 });
 
 /** The events box: shown for an EventAI creature or one that has events. `ai` = its AI's name;
@@ -116,6 +122,10 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
   const { h } = props;
   const { a, failed } = useTopList(h, KIND, h.me.id);
   const events = a ? rows(a.edit, TABLE) : [];
+  // The action open under the box: [event id, action 1–3].
+  const [open, setOpen] = useState<[number, number] | null>(null);
+  // Every action's script is read, for its line in Does.
+  useScriptsRead(h.c, SCRIPTS, events.flatMap((r) => ACTIONS.map((k) => int(r, action(k)))));
   const runs = props.ai === "EventAI";
   if (!runs && events.length === 0) return null;
   if (!a) return <ListWaiting title="AI events" failed={failed} />;
@@ -175,21 +185,17 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
     const cond = int(r, "condition_id");
     return [
       <span className="lb-sub" key="when">
-        <span className="row nowrap">
-          <span className="mono weak">#{id}</span>
-          <Copy text={String(id)} />
-          <Choice
-            value={now}
-            options={options}
-            onChange={(x) =>
-              edit((l) => {
-                setInt(l[i], "event_type", x);
-                for (let k = 1; k <= 4; k++) setInt(l[i], p(k), 0);
-                if (x <= 1) for (const [k, v] of TIMER) setInt(l[i], p(k), v);
-              })
-            }
-          />
-        </span>
+        <Choice
+          value={now}
+          options={options}
+          onChange={(x) =>
+            edit((l) => {
+              setInt(l[i], "event_type", x);
+              for (let k = 1; k <= 4; k++) setInt(l[i], p(k), 0);
+              if (x <= 1) for (const [k, v] of TIMER) setInt(l[i], p(k), v);
+            })
+          }
+        />
         {!type && <span className="amber">An event type forge doesn't know: its values are in the table.</span>}
         {type?.params.map(([n, label, kind]) => (
           <span className="row nowrap" key={n}>
@@ -209,34 +215,26 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
             {(flags & REPEATS) !== 0 && pair(r, i, type.repeat)}
           </span>
         )}
-        <span className="row nowrap">
-          <span className="weak">note</span>
-          <TextBox value={text(r, "comment")} onChange={(x) => edit((l) => setText(l[i], "comment", x))} />
-        </span>
       </span>,
       <span className="row nowrap" key="chance">
         <NumberBox width={50} value={int(r, "event_chance")} min={0} max={100} onChange={(x) => set(i, "event_chance", x)} />%
       </span>,
       <span className="lb-sub" key="does">
-        {[1, 2, 3].map((k) => {
-          const c = `action${k}_script`;
-          const s = int(r, c);
-          const steps = a.loaded.scripts[String(s)];
-          return (
-            <span className="row nowrap" key={k}>
-              <NumberBox width={90} value={s} min={0} max={4294967295} onChange={(x) => set(i, c, x)} />
-              {s === 0 ? (
-                <span className="weak">none</span>
-              ) : steps ? (
-                <span className="weak" title={`creature_ai_scripts ${s} (read only):\n${steps.join("\n")}`}>
-                  {steps.length === 1 ? "1 step" : `${steps.length} steps`}
-                </span>
-              ) : (
-                <span className="amber">no steps found</span>
-              )}
-            </span>
-          );
+        {ACTIONS.filter((k) => int(r, action(k)) !== 0).map((k) => {
+          const on = open?.[0] === id && open[1] === k;
+          return <ScriptLink key={k} c={h.c} table={SCRIPTS} id={int(r, action(k))} on={on} onToggle={() => setOpen(on ? null : [id, k])} />;
         })}
+        {ACTIONS.some((k) => int(r, action(k)) === 0) && (
+          <span className="row">
+            <button
+              className="small"
+              title="Something more it does: a script of its own, opened under the events"
+              onClick={() => setOpen([id, ACTIONS.find((k) => int(r, action(k)) === 0)!])}
+            >
+              + Action
+            </button>
+          </span>
+        )}
       </span>,
       <span className="lb-sub" key="limits">
         <Tags value={flags & ~REPEATS} bits={FLAGS} onChange={(x) => set(i, "event_flags", x | (flags & REPEATS))} />
@@ -254,45 +252,83 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
     ];
   };
 
-  return (
-    <ListBox
-      title="AI events"
-      help={AI_HELP}
-      header={
-        events.length > 0 && (
-          <span className="row">
-            <span className="mono weak">#{h.me.id}</span>
-            <Copy text={String(h.me.id)} />
-          </span>
-        )
-      }
-      columns={COLUMNS}
-      rows={events.map(cells)}
-      empty="No events"
-      note={
-        !runs &&
-        events.length > 0 && (
-          <span className="row amber">
-            They only run while its AI is EventAI.
-            <button className="small" title="Set its AI to EventAI" onClick={props.useEventAi}>
-              Use EventAI
+  const openAt = open ? events.findIndex((r) => int(r, "id") === open[0]) : -1;
+  const openBox =
+    open && openAt >= 0 ? (
+      <div className="indent">
+        <ScriptBox
+          c={h.c}
+          me={h.me}
+          name={h.name}
+          table={SCRIPTS}
+          slot={`ai:${open[0]}:${open[1]}`}
+          current={int(events[openAt], action(open[1]))}
+          prefer={open[1] === 1 ? open[0] : 0}
+          title={`Event ${openAt + 1}, action ${open[1]}`}
+          setColumn={(x) =>
+            edit((l) => {
+              const r = l.find((y) => int(y, "id") === open[0]);
+              if (!r) return;
+              setInt(r, action(open[1]), x);
+              // No script: the later actions move up.
+              if (x === 0) {
+                const left = ACTIONS.map((k) => int(r, action(k))).filter((v) => v !== 0);
+                ACTIONS.forEach((k, n) => setInt(r, action(k), left[n] ?? 0));
+                setOpen(null);
+              }
+            })
+          }
+          notes={
+            <button className="icon" title="Close its steps" onClick={() => setOpen(null)}>
+              ✖
             </button>
-          </span>
-        )
-      }
-      addHover="Add an event: in combat, first after 5–10 s, then every 10–15 s"
-      addOff={free === undefined ? "No free event id left: save, then add more" : undefined}
-      onAdd={() =>
-        edit((l) => {
-          if (free === undefined) return;
-          const fresh = newRow(a.edit, TABLE, { id: free, creature_id: h.me.id, event_type: 0, event_chance: 100, event_flags: REPEATS });
-          if (!fresh) return;
-          for (const [k, v] of TIMER) setInt(fresh, p(k), v);
-          setText(fresh, "comment", `${h.name} - ${TYPES[0].name}`);
-          l.push(fresh);
-        })
-      }
-      onRemove={(is) => edit((l) => is.forEach((i) => l.splice(i, 1)))}
-    />
+          }
+        />
+      </div>
+    ) : null;
+
+  return (
+    <>
+      <ListBox
+        title="AI events"
+        help={AI_HELP}
+        header={
+          events.length > 0 && (
+            <span className="row">
+              <span className="mono weak">#{h.me.id}</span>
+              <Copy text={String(h.me.id)} />
+            </span>
+          )
+        }
+        columns={COLUMNS}
+        rows={events.map(cells)}
+        empty="No events"
+        note={
+          !runs &&
+          events.length > 0 && (
+            <span className="row amber">
+              They only run while its AI is EventAI.
+              <button className="small" title="Set its AI to EventAI" onClick={props.useEventAi}>
+                Use EventAI
+              </button>
+            </span>
+          )
+        }
+        addHover="Add an event: in combat, first after 5–10 s, then every 10–15 s"
+        addOff={free === undefined ? "No free event id left: save, then add more" : undefined}
+        onAdd={() =>
+          edit((l) => {
+            if (free === undefined) return;
+            const fresh = newRow(a.edit, TABLE, { id: free, creature_id: h.me.id, event_type: 0, event_chance: 100, event_flags: REPEATS });
+            if (!fresh) return;
+            for (const [k, v] of TIMER) setInt(fresh, p(k), v);
+            setText(fresh, "comment", `${h.name} - ${TYPES[0].name}`);
+            l.push(fresh);
+          })
+        }
+        onRemove={(is) => edit((l) => is.forEach((i) => l.splice(i, 1)))}
+      />
+      {openBox}
+    </>
   );
 }

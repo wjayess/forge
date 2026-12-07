@@ -32,8 +32,6 @@ export type Extra = {
   ends: number[];
   /** Quests with it as an objective: (quest, title, "Use" | "Spell cast"). */
   objective_of: [number, string, string][];
-  /** event_scripts steps by id (read only). */
-  scripts: Record<string, string[]>;
   /** What makes a "Quest only" object usable: its loot tables' quest drops, the quests with it
    *  as a "use object" objective. */
   quest_use: { loot: Record<string, [number, string][]>; objective_of: number[] };

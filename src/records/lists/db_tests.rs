@@ -245,7 +245,7 @@ fn gossip_menus_load_and_new_ones_save() {
     c.query_drop(format!("DROP DATABASE IF EXISTS {}", q(&world))).unwrap();
 }
 
-/// A spell list: one row of 8 slots; it loads with its users and scripts, counts its spells,
+/// A spell list: one row of 8 slots; it loads with its users, counts its spells,
 /// and a new list saves as one row.
 #[test]
 fn spell_lists_load_count_and_save() {
@@ -283,12 +283,6 @@ fn spell_lists_load_count_and_save() {
                 "CREATE TABLE {w}.`creature_spells` (`entry` INT UNSIGNED NOT NULL, `name` \
                      VARCHAR(255) NOT NULL DEFAULT ''{slots}, PRIMARY KEY (`entry`)) ENGINE=MyISAM"
             ),
-            format!(
-                "CREATE TABLE {w}.`creature_spells_scripts` (`id` INT UNSIGNED NOT NULL \
-                     DEFAULT 0, `delay` INT UNSIGNED NOT NULL DEFAULT 0, `command` INT UNSIGNED \
-                     NOT NULL DEFAULT 0, `comments` VARCHAR(255) NOT NULL DEFAULT '') \
-                     ENGINE=MyISAM"
-            ),
         ] {
             c.query_drop(sql).unwrap();
         }
@@ -309,9 +303,6 @@ fn spell_lists_load_count_and_save() {
                 .collect::<String>(),
             ", 0, 0".repeat(SPELL_SLOTS - 2)
         ),
-        format!(
-            "INSERT INTO {w}.`creature_spells_scripts` VALUES (7, 0, 0, 'Hogger yells')"
-        ),
     ] {
         c.query_drop(sql).unwrap();
     }
@@ -319,7 +310,6 @@ fn spell_lists_load_count_and_save() {
 
     let l = load(&mut c, &world, 10, &SPELLS, 4480).unwrap();
     assert_eq!(l.users, vec![User::Creature(448, "Hogger".into())]);
-    assert_eq!(l.scripts.get(&7).map(Vec::len), Some(1));
     assert_eq!(index(&mut c, &world, 10, &SPELLS).unwrap().iter().find(|x| x.id == 4480).map_or(0, |x| x.rows), 2);
     let idx = index(&mut c, &world, 10, &SPELLS).unwrap();
     assert_eq!((idx[0].id, idx[0].rows), (4480, 2));
@@ -349,7 +339,7 @@ fn spell_lists_load_count_and_save() {
     c.query_drop(format!("DROP DATABASE IF EXISTS {}", q(&world))).unwrap();
 }
 
-/// AI events: a creature's rows by `creature_id` with their scripts and conditions; free
+/// AI events: a creature's rows by `creature_id` with their conditions; free
 /// event ids start at entry × 100; a new event saves as one row.
 #[test]
 fn ai_events_load_and_a_new_one_saves() {
@@ -381,11 +371,6 @@ fn ai_events_load_and_a_new_one_saves() {
                      NOT NULL DEFAULT '', PRIMARY KEY (`id`)) ENGINE=MyISAM"
             ),
             format!(
-                "CREATE TABLE {w}.`creature_ai_scripts` (`id` INT UNSIGNED NOT NULL DEFAULT \
-                     0, `delay` INT UNSIGNED NOT NULL DEFAULT 0, `command` INT UNSIGNED NOT NULL \
-                     DEFAULT 0, `comments` VARCHAR(255) NOT NULL DEFAULT '') ENGINE=MyISAM"
-            ),
-            format!(
                 "CREATE TABLE {w}.`conditions` (`condition_entry` MEDIUMINT UNSIGNED NOT NULL, \
                      `type` TINYINT NOT NULL DEFAULT 0, `value1` INT NOT NULL DEFAULT 0, `value2` \
                      INT NOT NULL DEFAULT 0, `value3` INT NOT NULL DEFAULT 0, `value4` INT NOT \
@@ -404,7 +389,6 @@ fn ai_events_load_and_a_new_one_saves() {
                  (44801, 448, 5, 2, 0, 30, 44801, 'Hogger - Yell at 30% HP'), \
                  (44802, 448, 0, 4, 0, 0, 44802, 'Hogger - Aggro')"
         ),
-        format!("INSERT INTO {w}.`creature_ai_scripts` VALUES (44801, 0, 0, 'yell')"),
         format!("INSERT INTO {w}.`conditions` VALUES (5, 8, 123, 0, 0, 0)"),
     ] {
         c.query_drop(sql).unwrap();
@@ -420,7 +404,6 @@ fn ai_events_load_and_a_new_one_saves() {
     let l = load(&mut c, &world, 10, &AI_EVENTS, 448).unwrap();
     assert_eq!(l.record.rows(AI_EVENTS.table).len(), 2);
     assert_eq!(l.users, vec![User::Creature(448, "Hogger".into())]);
-    assert_eq!(l.scripts.get(&44801).map(Vec::len), Some(1));
     let ai = l.ai.as_ref().unwrap();
     assert!(ai.conditions.get(&5).is_some_and(|t| t.contains("123")));
     assert_eq!(&ai.free_ids[..2], &[44804, 44805]);

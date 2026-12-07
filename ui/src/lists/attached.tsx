@@ -31,8 +31,7 @@ export type User = { kind: string; id: number; name: string; text: string };
 /** What an AI events list reads besides its rows: what its conditions check, and ids free for
  *  new events. */
 export type AiInfo = { conditions: Record<string, string>; free_ids: number[] };
-/** `gossip`: a gossip menu's extras (lists/gossip/). `scripts`: the steps of the scripts a
- *  spell list or AI events run, by script id (read only). `ai`: AI events' extras. */
+/** `gossip`: a gossip menu's extras (lists/gossip/). `ai`: AI events' extras. */
 export type ListData = {
   kind: string;
   id: number;
@@ -40,7 +39,6 @@ export type ListData = {
   users: User[];
   refs: Map<number, [number, number][]>;
   gossip: any | null;
-  scripts: Record<string, string[]>;
   ai: AiInfo | null;
 };
 export type Choice = "undecided" | "all" | "own";
@@ -56,9 +54,9 @@ export type ListsSide = {
   reading: string[];
   /** The gossip menus stepped into from the record's own (⏵ on an option), in order. */
   trail: number[];
-  /** The next npc_text and broadcast_text ids handed to new gossip texts before Save (one
-   *  counter for every menu of the save). */
-  alloc: { text: number; broadcast: number } | null;
+  /** The next npc_text id handed to a new gossip text before Save (one counter for every
+   *  menu of the save; broadcast texts: lists/broadcast.ts). */
+  alloc: { text: number } | null;
   /** The record's own lists, as edited, set aside when it picked a shared one instead
    *  (Shared…): Custom puts them back as they were. Gone when the record is read again. */
   kept: Att[];
@@ -98,7 +96,6 @@ const parse = (raw: any): ListData => ({
   users: raw.users,
   refs: new Map(raw.references),
   gossip: raw.gossip ?? null,
-  scripts: raw.scripts ?? {},
   ai: raw.ai ?? null,
 });
 export const tableOf = (a: { loaded: ListData }) => a.loaded.record.parts[0]?.table ?? "";

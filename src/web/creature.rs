@@ -66,7 +66,7 @@ impl Kind for Creature {
             let from = p["from"].as_u64().ok_or("a shared list without its creature")? as u32;
             promotes.push(lists::Promote { own, shared, from, row });
         }
-        Ok(CreatureSave { lists, promotes })
+        Ok(CreatureSave { lists, promotes, scripts: super::script::scripts_save(args)? })
     }
 
     /// The wizard's values: name, subname, levels, faction, display, weapons, rank, type,

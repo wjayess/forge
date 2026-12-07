@@ -1,5 +1,6 @@
 // The gameobject editor's Interactions tab: the settings of its type, drawn from the data
-// forge sends (one field per data column the type uses), with its lock and gossip menu.
+// forge sends (one field per data column the type uses), with its lock, text, the scripts its
+// events run and its gossip menu.
 
 import { ReactNode } from "react";
 import { int, setInt, text } from "../../data/record";
@@ -9,11 +10,14 @@ import { Check, IdBox, NumberBox } from "../../kit/boxes";
 import { GossipBox } from "../../lists/gossip";
 import { LockBox } from "../../lists/lock";
 import { PAGES_HELP, PagesBox } from "../../lists/pages";
+import { ScriptBox } from "../../lists/scripts";
 import { data, Extra, host, Names, setRow, State, T, TypeField, typeOf } from "./shared";
 
-/** Kept in their own boxes: the loot table (the Loot tab), the gossip menu and the lock (under
- *  the settings). */
-const OWN_BOX = new Set(["loot", "gossip", "lock", "page"]);
+/** Kept in their own boxes: the loot table (the Loot tab), and under the settings the lock, the
+ *  text, the events' scripts and the gossip menu. */
+const OWN_BOX = new Set(["loot", "gossip", "lock", "page", "event"]);
+/** What an event runs (an event id names an event_scripts script, or a spell's). */
+const EVENT_SCRIPTS = "event_scripts";
 const I32: [number, number] = [-2147483648, 2147483647];
 const U31: [number, number] = [0, 2147483647];
 
@@ -42,22 +46,6 @@ function setting([k, label, kind, help, rare]: TypeField, st: State, n: Names): 
             <span>s</span>
           </span>
         );
-      case "event": {
-        const steps = c.loaded.scripts[v];
-        return (
-          <span className="row">
-            <NumberBox value={v} min={U31[0]} max={U31[1]} onChange={set} />
-            {v > 0 &&
-              (steps ? (
-                <span className="weak" title={`event_scripts ${v} (read only):\n${steps.join("\n")}`}>
-                  {steps.length === 1 ? "1 step" : `${steps.length} steps`}
-                </span>
-              ) : (
-                <span className="weak">no steps read</span>
-              ))}
-          </span>
-        );
-      }
       case "secs":
       case "yd":
         return (
@@ -87,13 +75,14 @@ export function interactions(n: Names, st: State): SectionSpec<Extra>[] {
     const lock = t.fields.find((f) => f[2] === "lock");
     const lockHelp = lock ? `${lock[3]}. Custom = a lock only it uses (empty = no lock); Shared… = a lock other objects or items use too (a change asks whether it's for all of them). Stored in ${data(lock[0])}.` : "";
     const page = t.fields.find((f) => f[2] === "page");
+    const events = t.fields.filter((f) => f[2] === "event");
     return {
       title: "Interactions",
       help,
       table: T,
       when: (c) => typeOf(c) === t.type,
       fields: fields.map((f) => setting(f, st, n)),
-      before: fields.length === 0 && !lock && !page && !t.gossip ? () => <div className="weak">{`A ${t.name.toLowerCase()} has no settings of its own.`}</div> : undefined,
+      before: fields.length === 0 && !lock && !page && events.length === 0 && !t.gossip ? () => <div className="weak">{`A ${t.name.toLowerCase()} has no settings of its own.`}</div> : undefined,
       after: (c) => {
         const ref = c.rowOf(T);
         if (!ref) return null;
@@ -124,11 +113,25 @@ export function interactions(n: Names, st: State): SectionSpec<Extra>[] {
                 help={`${PAGES_HELP} Stored in ${data(page[0])}.`}
               />
             )}
+            {events.map(([k, label, , eventHelp]) => (
+              <ScriptBox
+                key={k}
+                c={c}
+                me={{ kind: "object", id: c.loaded.id }}
+                name={text(ref.row, "name")}
+                table={EVENT_SCRIPTS}
+                slot={`event:${k}`}
+                current={Math.max(0, int(ref.row, data(k)))}
+                setColumn={(id) => setRow(c, (r) => setInt(r, data(k), id))}
+                title={label}
+                help={`${eventHelp}\n\nIts steps (event_scripts): Custom = a script only it runs; Shared… = one others run too (objects, spells), whose first change asks whether it's for all of them. Stored in ${data(k)}.`}
+              />
+            ))}
             {t.gossip && <GossipBox h={host(c, st)} column={t.gossip} row={ref.row} setColumn={(id) => setRow(c, (r) => setInt(r, t.gossip!, id))} />}
           </>
         );
       },
-      find: [...(lock ? ["Lock"] : []), ...(page ? ["Text"] : []), ...(t.gossip ? ["Gossip"] : [])],
+      find: [...(lock ? ["Lock"] : []), ...(page ? ["Text"] : []), ...events.map((f) => f[1]), ...(t.gossip ? ["Gossip"] : [])],
     };
   });
   out.push({
