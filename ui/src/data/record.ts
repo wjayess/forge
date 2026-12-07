@@ -128,6 +128,23 @@ export function setFloat(row: Row, col: string, x: number) {
   else row[col] = { f: x };
 }
 
+/** A least–most pair (rule: the box edited wins): `col` is set to `x`, and the other
+ *  of `lo` / `hi` moves with it so the least is never above the most. */
+export function setPair(row: Row, col: string, x: number, lo: string, hi: string, decimal = false) {
+  const [get, set] = decimal ? [float, setFloat] : [int, setInt];
+  set(row, col, x);
+  if (col === lo && get(row, hi) < get(row, lo)) set(row, hi, get(row, lo));
+  if (col === hi && get(row, lo) > get(row, hi)) set(row, lo, get(row, hi));
+}
+
+/** [`setPair`] after an edit made elsewhere (Advanced): the one that changed wins. */
+export function followPair(before: Row | undefined, after: Row, lo: string, hi: string, decimal = false) {
+  const get = decimal ? float : int;
+  if (get(after, lo) <= get(after, hi)) return;
+  const hiMoved = !!before && get(before, hi) !== get(after, hi) && get(before, lo) === get(after, lo);
+  setPair(after, hiMoved ? hi : lo, get(after, hiMoved ? hi : lo), lo, hi, decimal);
+}
+
 /** An empty text on an empty (NULL) column stays empty. */
 export function setText(row: Row, col: string, s: string) {
   if (!(col in row)) return;

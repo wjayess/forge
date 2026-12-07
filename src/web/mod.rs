@@ -1,14 +1,34 @@
-//! The web UI (prototype, branch new-ui): React pages in the system's own web view
-//! (WKWebView on macOS, WebView2 on Windows), laid see-through over the world.
+//! The page: everything forge draws that isn't the world (React, in `ui/`), in the system's
+//! own web view (WKWebView on macOS, WebView2 on Windows), laid see-through over the world.
+//! Rust owns the world, the database and the files; the page only draws and asks, and this
+//! folder is what answers it.
 //!
 //! - The page reports the rectangles that are UI (`{"t":"hits"}`); only those take clicks,
 //!   everything else falls through to the world (macOS: [`mac`]'s container view, Windows:
-//!   [`win`]'s window region).
+//!   `win.rs`'s window region).
 //! - Messages: the page calls `window.ipc.postMessage(json)`; forge answers with
-//!   `window.forge.receive(json)`.
+//!   `window.forge.receive(json)`. A call gets a reply, a topic is a value forge keeps
+//!   current ([`Topics`]), the rest are plain messages.
 //! - The page is built from `ui/` by `build.rs` and embedded in the binary, served as
 //!   `forge://` (nothing to install to run forge). `FORGE_UI_DEV=1` loads Vite's dev server
 //!   (`npm run dev` in `ui/`) instead, so edits to the UI show at once.
+//!
+//! # Where things are
+//!
+//! - this file: the web view, its messages, who owns the keyboard, the clipboard;
+//! - `editor.rs`: what every editor needs, written once ([`editor::Kind`]); then a file per
+//!   editor that says only what is its own (`display.rs`, `item.rs`, `gameobject.rs`,
+//!   `creature.rs`, `quest.rs`, `faction.rs`);
+//! - `lists.rs`, `names.rs`, `pages.rs`: the lists, the lock and the readable text edited
+//!   beside a record, and the names every editor looks ids up in;
+//! - `spawns.rs`: an editor's spawn buttons, and Add spawn's templates;
+//! - `shell.rs`, `bar.rs`, `servers.rs`, `minimap.rs`: forge's own windows, the bar and
+//!   status bar, Settings › Servers, the minimap;
+//! - `app.rs`: what the whole page reads (the `app` topic), and who has the pointer and keys;
+//! - `preview.rs`, `tex.rs`, `assets.rs`: the model view's pictures, the game's own pictures
+//!   as PNGs, and the page's files (forge's protocol);
+//! - `wire.rs`: records as JSON that keeps each value's database type;
+//! - `mac.rs`, `win.rs`: what each system's web view needs.
 
 use std::sync::{Arc, Mutex};
 
@@ -24,13 +44,14 @@ mod bar;
 mod creature;
 mod display;
 mod editor;
+mod faction;
 mod gameobject;
 mod item;
 mod lists;
 mod minimap;
 mod names;
+mod pages;
 mod preview;
-mod publish;
 mod quest;
 mod servers;
 mod shell;
@@ -83,7 +104,6 @@ impl Plugin for WebPlugin {
             .init_resource::<shell::WebShell>()
             .init_resource::<bar::WebBar>()
             .init_resource::<servers::WebServers>()
-            .init_resource::<publish::WebPublish>()
             .init_resource::<gameobject::GoDisplayNames>()
             .init_resource::<creature::CreatureDisplayNames>()
             .init_resource::<quest::WebQuestDrops>()
@@ -93,25 +113,36 @@ impl Plugin for WebPlugin {
                 Update,
                 (
                     (app::drive, app::hotkeys).chain().after(WebIn).before(editor::WebEditors),
-                    (display::sounds, item::calls, names::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, quest::drops)
+                    (display::sounds, item::calls, names::drive, pages::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, quest::drops)
                         .in_set(editor::WebEditors),
-                    (bar::drive, servers::drive, publish::drive, minimap::drive, crate::lock_edit::follow_table).in_set(editor::WebEditors),
+                    // Replies the worker gave ([`crate::db::Db::answer`]), as they come.
+                    answers.after(editor::WebEditors).before(WebSend),
+                    (bar::drive, servers::drive, minimap::drive, crate::records::locks::follow_table).in_set(editor::WebEditors),
+                    shell::browse_updates.after(shell::drive).in_set(editor::WebEditors),
                     // The lists are read before the editors save with them.
                     lists::drive.in_set(editor::WebEditors).before(editor::Saves),
                     preview::drive.after(editor::WebEditors).before(WebSend),
                 ),
             );
         app.world_mut().resource_mut::<WebCalls>().0.extend([
-            "app", "sound", "edit", "list", "loot", "lock", "spawn", "settings", "find", "database", "sandbox", "history", "bar", "servers",
-            "publish", "minimap",
+            "app", "sound", "edit", "list", "loot", "lock", "pages", "spawn", "settings", "find", "database", "changes", "history", "bar", "servers",
+            "minimap",
         ]);
         minimap::add(app);
-        // The editors: one line each (see `editor.rs`).
-        editor::add::<display::Display>(app);
-        editor::add::<item::Item>(app);
-        editor::add::<gameobject::Gameobject>(app);
-        editor::add::<creature::Creature>(app);
-        editor::add::<quest::Quest>(app);
+        // The editors: one line each (see `editor.rs`); their kinds are `db/kinds/`.
+        editor::add::<crate::db::Display>(app);
+        editor::add::<crate::db::Item>(app);
+        editor::add::<crate::db::GameObject>(app);
+        editor::add::<crate::db::Creature>(app);
+        editor::add::<crate::db::Quest>(app);
+        editor::add::<crate::db::Faction>(app);
+    }
+}
+
+/// Sends the page the replies the database worker gave its calls ([`crate::db::Db::answer`]).
+fn answers(mut db: ResMut<crate::db::Db>, mut out: ResMut<WebOut>) {
+    for (call, reply) in std::mem::take(&mut db.answers) {
+        out.reply(call, reply);
     }
 }
 
@@ -239,20 +270,39 @@ impl WebOut {
 
 /// The topics one system keeps current for the page: each is pushed when its value changes,
 /// and again when the page (re)starts or subscribes.
+///
+/// ```text
+/// topics.begin(&msgs);                                  // first, every frame
+/// topics.set(&mut out, "bar", json!({ … }));            // small, always shown
+/// topics.set_watched(&mut out, "changes", || json!({ … }));   // big, shown in one window
+/// ```
 #[derive(Default)]
 pub struct Topics {
+    /// What the page has of each topic, as text.
     sent: std::collections::HashMap<&'static str, String>,
+    /// The topics something on the page shows right now (`useTopic` there says "sub" when its
+    /// first watcher appears and "unsub" when its last goes).
+    watched: std::collections::HashSet<String>,
 }
 
 impl Topics {
-    /// Call first each frame: forgets what the page no longer has.
+    /// Call first each frame: forgets what the page no longer has, and notes who watches.
     pub fn begin(&mut self, msgs: &WebMsgs) {
         if msgs.ready() {
             self.sent.clear();
+            self.watched.clear();
         }
-        for m in msgs.of("sub") {
-            if let Some(t) = m["topic"].as_str() {
-                self.sent.retain(|k, _| *k != t);
+        for m in &msgs.0 {
+            let (Some(t), Some(topic)) = (m["t"].as_str(), m["topic"].as_str()) else { continue };
+            match t {
+                "sub" => {
+                    self.sent.retain(|k, _| *k != topic);
+                    self.watched.insert(topic.to_string());
+                }
+                "unsub" => {
+                    self.watched.remove(topic);
+                }
+                _ => {}
             }
         }
     }
@@ -263,6 +313,15 @@ impl Topics {
         if self.sent.get(topic) != Some(&text) {
             self.sent.insert(topic, text);
             out.push(topic, value);
+        }
+    }
+
+    /// [`Topics::set`] for a topic that costs something to put together and that only one
+    /// window shows: `value` is made only while the page watches the topic, so a closed
+    /// window costs nothing each frame.
+    pub fn set_watched(&mut self, out: &mut WebOut, topic: &'static str, value: impl FnOnce() -> Value) {
+        if self.watched.contains(topic) {
+            self.set(out, topic, value());
         }
     }
 }

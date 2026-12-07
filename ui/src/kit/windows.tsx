@@ -9,84 +9,78 @@
 import { ComponentType, ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Surface } from "./basics";
-import { countWindow, useEsc } from "./layers";
+import { Claim, useClaim } from "./claim";
+import { useEsc, useWorldModal } from "./keyboard";
+import { Signal, useSignal } from "./signal";
 
 // ── One window at a time ────────────────────────────────────────────────────────────────
 
-type Open = { key: string; props: object; n: number } | null;
+/** The open window's "may I leave?": resolves false when the user keeps editing. */
 type Guard = () => Promise<boolean>;
 
-const registry = new Map<string, ComponentType<any>>();
-let current: Open = null;
-let guard: Guard | null = null;
-let opened = 0;
-const hostSubs = new Set<() => void>();
-const setCurrent = (o: Open) => {
-  current = o;
-  guard = null;
-  hostSubs.forEach((f) => f());
-};
+class Windows {
+  private readonly registry = new Map<string, ComponentType<any>>();
+  /** The open window: which one, what it was opened with, and its number (each opening is
+   *  drawn afresh). */
+  private current: { key: string; props: object; n: number } | null = null;
+  private opened = 0;
+  readonly guard = new Claim<Guard>();
+  /** Tells when another window is open, or none. */
+  readonly changed = new Signal();
 
-export function defineWindow<P extends object>(key: string, component: ComponentType<P & { close: () => void }>) {
-  registry.set(key, component);
+  private show(current: Windows["current"]) {
+    this.current = current;
+    this.guard.drop();
+    this.changed.tell();
+  }
+
+  /** Whether the open window (if any) lets go. */
+  private async mayLeave(): Promise<boolean> {
+    const guard = this.current && this.guard.now;
+    return !guard || (await guard());
+  }
+
+  readonly define = <P extends object>(key: string, component: ComponentType<P & { close: () => void }>) => {
+    this.registry.set(key, component);
+  };
+
+  /** Open a window. The one that's open makes way first (with unsaved changes it asks, and
+   *  this resolves false if the user keeps editing). */
+  readonly open = async (key: string, props: object = {}): Promise<boolean> => {
+    if (!(await this.mayLeave())) return false;
+    this.show({ key, props, n: ++this.opened });
+    return true;
+  };
+
+  /** Close the open window, through its unsaved-changes question. */
+  readonly close = async (): Promise<boolean> => {
+    if (!(await this.mayLeave())) return false;
+    this.show(null);
+    return true;
+  };
+
+  /** The open window, drawn. */
+  render(): ReactNode {
+    const now = this.current;
+    const C = now && this.registry.get(now.key);
+    if (!now || !C) return null;
+    return <C key={now.n} {...now.props} close={() => void this.close()} />;
+  }
 }
 
-/** Open a window. The one that's open makes way first (with unsaved changes it asks, and
- *  this resolves false if the user keeps editing). */
-export async function openWindow(key: string, props: object = {}): Promise<boolean> {
-  if (current && guard && !(await guard())) return false;
-  setCurrent({ key, props, n: ++opened });
-  return true;
-}
-
-/** Close the open window, through its unsaved-changes question. */
-export async function closeWindow(): Promise<boolean> {
-  if (current && guard && !(await guard())) return false;
-  setCurrent(null);
-  return true;
-}
+const windows = new Windows();
+export const { define: defineWindow, open: openWindow, close: closeWindow } = windows;
 
 /** The open window's "may I leave?" (an editor asks about unsaved changes here). */
-export function useLeaveGuard(fn: Guard) {
-  const ref = useRef(fn);
-  ref.current = fn;
-  useEffect(() => {
-    const g = () => ref.current();
-    guard = g;
-    return () => {
-      if (guard === g) guard = null;
-    };
-  }, []);
-}
+export const useLeaveGuard = (fn: Guard) => useClaim(windows.guard, fn);
 
 /** Where the open window is drawn. */
 export function WindowHost() {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const f = () => bump((n) => n + 1);
-    hostSubs.add(f);
-    return () => {
-      hostSubs.delete(f);
-    };
-  }, []);
-  if (!current) return null;
-  const C = registry.get(current.key);
-  if (!C) return null;
-  return <C key={current.n} {...current.props} close={() => void closeWindow()} />;
+  useSignal(windows.changed);
+  return windows.render();
 }
 
-export function windowOpen(): string | null {
-  return current?.key ?? null;
-}
-
-// ── Modal for the world ─────────────────────────────────────────────────────────────────
-
-function useWorldModal() {
-  useEffect(() => {
-    countWindow(1);
-    return () => countWindow(-1);
-  }, []);
-}
+// ── Windows and popups (modal for the world) ────────────────────────────────────────────
 
 /** A window: a dim backdrop over the world (below the menu bar), the frame fixed in the
  *  middle, a title and ✖. Esc and ✖ call `onClose` (which may ask first). An editor's is the
@@ -146,77 +140,112 @@ export function Modal(props: { title?: string; width?: number | string; onClose:
   );
 }
 
+// ── Submit ──────────────────────────────────────────────────────────────────────────────
+
+/** Every popup's (prompt, wizard, question) answer to go ahead with: a white button (red with
+ *  `danger`: it changes other records too). Enter presses it while it can be clicked, unless
+ *  a typing box, a button or a menu has the keyboard (the kit's keys); Esc is the popup's
+ *  Cancel. One per popup. */
+export function Submit(props: { children: ReactNode; onClick: () => void; disabled?: boolean; title?: string; danger?: boolean; className?: string }) {
+  return (
+    <button
+      data-submit=""
+      className={(props.danger ? "danger" : "white") + (props.className ? " " + props.className : "")}
+      disabled={props.disabled}
+      title={props.title}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </button>
+  );
+}
+
 // ── Prompts ─────────────────────────────────────────────────────────────────────────────
 
 export type PromptButton = {
   key: string;
   label: string;
-  /** The recommended answer: a white button. */
-  white?: boolean;
+  /** The recommended answer: the popup's Submit (white; Enter presses it). */
+  submit?: boolean;
   hover?: string;
   /** Why it can't be picked now (greyed, shown on hover). */
   off?: string | null;
 };
 
 type Prompt = { title: string; body: ReactNode; buttons: PromptButton[]; esc: string; done: (key: string) => void; n: number };
-let prompts: Prompt[] = [];
-let promptN = 0;
-const promptSubs = new Set<() => void>();
-const tellPrompts = () => promptSubs.forEach((f) => f());
 
-/** Ask the user to pick one of a few answers; resolves with the picked button's key. Esc
- *  answers `esc` (the "cancel" or "keep editing" one). */
-export function ask(p: { title: string; body: ReactNode; buttons: PromptButton[]; esc: string }): Promise<string> {
-  return new Promise((done) => {
-    prompts = [...prompts, { ...p, done, n: ++promptN }];
-    tellPrompts();
-  });
+class Prompts {
+  private list: Prompt[] = [];
+  private asked = 0;
+  /** Tells when a prompt is asked or answered. */
+  readonly changed = new Signal();
+
+  /** Ask the user to pick one of a few answers; resolves with the picked button's key. Esc
+   *  answers `esc` (the "cancel" or "keep editing" one). */
+  readonly ask = (p: { title: string; body: ReactNode; buttons: PromptButton[]; esc: string }): Promise<string> =>
+    new Promise((done) => {
+      this.list = [...this.list, { ...p, done, n: ++this.asked }];
+      this.changed.tell();
+    });
+
+  private answer(p: Prompt, key: string) {
+    this.list = this.list.filter((x) => x !== p);
+    this.changed.tell();
+    p.done(key);
+  }
+
+  /** Every prompt waiting for its answer, drawn (later ones over earlier ones). */
+  render(): ReactNode {
+    return this.list.map((p) => (
+      <Modal key={p.n} title={p.title} width={540} onClose={() => this.answer(p, p.esc)}>
+        <div className="prompt-body">{p.body}</div>
+        <div className="prompt-buttons">
+          {p.buttons.map((b) =>
+            b.submit ? (
+              <Submit key={b.key} disabled={!!b.off} title={b.off ?? b.hover} onClick={() => this.answer(p, b.key)}>
+                {b.label}
+              </Submit>
+            ) : (
+              <button key={b.key} disabled={!!b.off} title={b.off ?? b.hover} onClick={() => this.answer(p, b.key)}>
+                {b.label}
+              </button>
+            ),
+          )}
+        </div>
+      </Modal>
+    ));
+  }
 }
 
+const prompts = new Prompts();
+export const { ask } = prompts;
+
 export function PromptHost() {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const f = () => bump((n) => n + 1);
-    promptSubs.add(f);
-    return () => {
-      promptSubs.delete(f);
-    };
-  }, []);
-  return (
-    <>
-      {prompts.map((p) => {
-        const answer = (key: string) => {
-          prompts = prompts.filter((x) => x !== p);
-          tellPrompts();
-          p.done(key);
-        };
-        return (
-          <Modal key={p.n} title={p.title} width={540} onClose={() => answer(p.esc)}>
-            <div className="prompt-body">{p.body}</div>
-            <div className="prompt-buttons">
-              {p.buttons.map((b) => (
-                <button
-                  key={b.key}
-                  className={b.white ? "white" : ""}
-                  disabled={!!b.off}
-                  title={b.off ?? b.hover}
-                  onClick={() => answer(b.key)}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
-          </Modal>
-        );
-      })}
-    </>
-  );
+  useSignal(prompts.changed);
+  return <>{prompts.render()}</>;
 }
 
 // ── Busy ────────────────────────────────────────────────────────────────────────────────
 
-/** While forge reads or saves: the window's content dims at once, with what's happening
- *  ("Loading…") in the middle; no clicks or typing under it. */
+/** `on`, once it has held for `ms` (off at once). */
+export function useLater(on: boolean, ms: number): boolean {
+  const [later, setLater] = useState(false);
+  useEffect(() => {
+    if (!on) return setLater(false);
+    const t = setTimeout(() => setLater(true), ms);
+    return () => clearTimeout(t);
+  }, [on, ms]);
+  return on && later;
+}
+
+/** A see-through layer over a window's content: nothing under it takes a click while it's up
+ *  (a load or a save), and nothing is dimmed. */
+export function Hold({ on }: { on: boolean }) {
+  return on ? <div className="cover clear" /> : null;
+}
+
+/** The window's content dimmed, with what's happening in the middle ("Loading…", "Waiting for
+ *  the database…"); nothing under it takes a click. */
 export function Cover({ text }: { text: string | null }) {
   if (!text) return null;
   return (

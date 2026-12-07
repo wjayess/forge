@@ -99,7 +99,7 @@ pub(super) fn answer(status: u16, mime: &str, body: Vec<u8>) -> Response<Cow<'st
 
 /// `rgba` (w × h) halved until neither side is over `max` (each pixel the mean of four).
 fn shrink(mut w: u32, mut h: u32, mut rgba: Vec<u8>, max: u32) -> (u32, u32, Vec<u8>) {
-    while (w > max || h > max) && w % 2 == 0 && h % 2 == 0 {
+    while (w > max || h > max) && w.is_multiple_of(2) && h.is_multiple_of(2) {
         let (nw, nh) = (w / 2, h / 2);
         let mut out = Vec::with_capacity((nw * nh * 4) as usize);
         for y in 0..nh {

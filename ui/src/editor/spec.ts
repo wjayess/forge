@@ -10,7 +10,7 @@ import type { ComponentType, ReactNode } from "react";
 import type { AppState } from "../bridge";
 import type { RecordData, Row } from "../data/record";
 import type { Lookup, Option } from "../kit/boxes";
-import type { ListItem } from "../kit/layout";
+import type { ListItem } from "../kit/recordlist";
 
 /** A record as forge loaded it: its id, its rows, and whatever else its kind sends (`X`). */
 export type Loaded<X = {}> = { id: number; record: RecordData } & X;
@@ -135,9 +135,9 @@ export type EditorSpec<X = {}> = {
   patches?: { table: string; effective(l: Loaded<X>): number };
   /** Edited beside the record and saved with it. */
   attachments?: Attachment<X>[];
-  /** "🗑 Delete …" under the header: forge's `<key>.plan_delete` / `<key>.delete`. `"alone"`
-   *  = the record has no lists of its own (a quest), so there is one way to delete it. */
-  canDelete?: boolean | "alone";
+  /** "🗑 Delete …" under the header: forge's `<key>.plan_delete` / `<key>.delete`
+   *  (`editor/delete.tsx`). */
+  canDelete?: boolean;
   /** Placed in the world: "🎯 N spawns" (close and fly to the nearest) and "✚ Place one"
    *  (close and place one, as N does) under the header. */
   spawns?: "creature" | "gameobject";
@@ -158,6 +158,9 @@ export type EditorSpec<X = {}> = {
   blocker(c: Ctx<X>): string | null;
   /** Rules that follow an edit: called with the record before and after it; change `after`. */
   onChange?(before: RecordData, after: RecordData): void;
+  /** Rules applied when a box is left: called with the record as it was when the box was
+   *  entered and as it is now; change `after` (a least–most pair: the box edited wins). */
+  settle?(before: RecordData, after: RecordData): void;
   /** A record was loaded (or reverted): forget what was asked about the last one. */
   onLoaded?(l: Loaded<X>): void;
   /** Asked right before saving: more arguments for the save call, or null to not save. */

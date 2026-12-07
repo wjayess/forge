@@ -1,10 +1,10 @@
 // Windows › Settings…: everything about forge itself, in one window. General = its window,
 // how far spawns show, the frame cap, the volume, how edits behave; Keybinds = every key;
-// Folders = where the client and server are (Browse…, Apply); Database = the connection;
-// Sandbox = what forge edits, and rebuilding it (it lives beside forge; where is never
-// shown); Servers = the servers and games forge runs. Each General change is saved to forge.toml at once (`settings.set {key,
-// value}`); forge keeps the "settings", "start", "database", "sandbox" and "servers" topics
-// current. `openWindow("settings", {tab})` opens on a tab.
+// Folders = where the client, the server and the changes folder are (Browse…, Apply); Database =
+// the connection; Servers = the servers and the game forge runs. Each General change is
+// saved to forge.toml at once (`settings.set {key, value}`); forge keeps the "settings",
+// "start", "database" and "servers" topics current. `openWindow("settings", {tab})` opens on
+// a tab.
 
 import { useEffect, useRef, useState } from "react";
 import { call, useTopic } from "../bridge";
@@ -16,7 +16,7 @@ import { defineWindow, Window } from "../kit/windows";
 import { KEYBINDS } from "../data/keys";
 import { DatabaseFields, DbForm } from "./dbform";
 import { ServersTab } from "./servers";
-import { confirmRebuild, confirmStartOver, FolderFields, Start, startCall } from "./start";
+import { FolderFields, Start, startCall } from "./start";
 
 type Size = [number, number];
 type Settings = {
@@ -123,7 +123,7 @@ function Keybinds() {
   );
 }
 
-/** Where the client and the server are. Typing or Browse… only looks; Apply
+/** Where the client, the server and the changes folder are. Typing or Browse… only looks; Apply
  *  puts them to use (another client folder: forge starts itself again). */
 function Folders() {
   const s = useTopic<Start>("start");
@@ -197,81 +197,7 @@ function DatabaseTab() {
   );
 }
 
-type Sandbox = {
-  state: "unknown" | "missing" | "building" | "ready";
-  built: string | null;
-  progress: { stage: string; done: number; total: number } | null;
-  /** The test realm runs on the sandbox: it can't be rebuilt under it. */
-  realm_busy: boolean;
-};
-
-const build = () => void call("sandbox.build").catch((e) => notify((e as Error).message));
-
-async function rebuild() {
-  if (await confirmRebuild()) build();
-}
-
-async function startOver() {
-  if (await confirmStartOver()) void call("sandbox.build", { fresh: true }).catch((e) => notify((e as Error).message));
-}
-
-function SandboxTab() {
-  const s = useTopic<Sandbox>("sandbox");
-  return (
-    <>
-      <span>
-        forge edits a sandbox, never your real server or client: a copy of the world database, and the client and server data as hard links (no extra disk space). Every
-        change is in the history and can be undone; Publish sends it to the real server.
-      </span>
-      <div className="shell-divider" />
-      {(!s || s.state === "unknown") && <span className="amber">forge isn't connected to the database (the Database tab).</span>}
-      {s?.state === "missing" && (
-        <>
-          <span className="amber">The sandbox is gone or incomplete, so nothing can be edited. Building it copies the world database (about a minute) and links the data folders.</span>
-          <div className="shell-buttons">
-            <button className="white" onClick={build}>
-              Build the sandbox
-            </button>
-            <button title="Forget every change in the history and build a clean sandbox from the real server (asks first)" onClick={() => void startOver()}>
-              Start over…
-            </button>
-          </div>
-        </>
-      )}
-      {s?.state === "building" && (
-        <>
-          <span>{s.progress?.stage ?? "Starting…"}</span>
-          <div className="progress">
-            <div style={{ width: `${s.progress && s.progress.total > 0 ? Math.round((100 * s.progress.done) / s.progress.total) : 0}%` }} />
-          </div>
-        </>
-      )}
-      {s?.state === "ready" && (
-        <>
-          <span>{`Ready, built ${s.built}. forge reads and edits the sandbox.`}</span>
-          <div className="shell-buttons">
-            <button
-              disabled={s.realm_busy}
-              title={s.realm_busy ? "Stop the test realm first (the Servers tab)" : "Copy the real world database and data again, then make every change in the history again on top"}
-              onClick={() => void rebuild()}
-            >
-              Rebuild from the real server…
-            </button>
-            <button
-              disabled={s.realm_busy}
-              title={s.realm_busy ? "Stop the test realm first (the Servers tab)" : "Forget every change in the history and build a clean sandbox from the real server (asks first)"}
-              onClick={() => void startOver()}
-            >
-              Start over…
-            </button>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-const TABS = ["General", "Keybinds", "Folders", "Database", "Sandbox", "Servers"];
+const TABS = ["General", "Keybinds", "Folders", "Database", "Servers"];
 
 function SettingsWindow({ close, tab: first }: { close: () => void; tab?: string }) {
   const s = useTopic<Settings>("settings");
@@ -285,7 +211,6 @@ function SettingsWindow({ close, tab: first }: { close: () => void; tab?: string
         {tab === "Keybinds" && <Keybinds />}
         {tab === "Folders" && <Folders />}
         {tab === "Database" && <DatabaseTab />}
-        {tab === "Sandbox" && <SandboxTab />}
         {tab === "Servers" && <ServersTab />}
       </div>
     </Window>

@@ -3,7 +3,7 @@
 import { CSSProperties, ReactNode, RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "../bridge";
-import { useEsc, useKeys } from "./layers";
+import { useEsc, useKeys } from "./keyboard";
 
 /** A filled area of the page (a window, a backdrop, a card): the page is see-through over
  *  the world everywhere else. `fill` is the CSS class that paints it; the content goes on
@@ -35,7 +35,8 @@ export function Surface(props: {
  *  dropdown's list, a 🔍 search. Drawn over everything, kept inside the page. */
 export function Popover(props: {
   anchor: RefObject<HTMLElement | null>;
-  onClose: () => void;
+  /** `"away"`: a click outside it (Esc: none). */
+  onClose: (why?: "away") => void;
   width?: number;
   className?: string;
   /** A menu's boxes wait to be clicked: nothing in it takes the keyboard by itself. */
@@ -44,7 +45,7 @@ export function Popover(props: {
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
-  useEsc(props.onClose);
+  useEsc(() => props.onClose());
   useLayoutEffect(() => {
     const a = props.anchor.current?.getBoundingClientRect();
     const me = ref.current?.getBoundingClientRect();
@@ -58,12 +59,17 @@ export function Popover(props: {
   // then, and a hidden box can't be focused, so `autoFocus` alone doesn't work).
   const placed = at !== null;
   useEffect(() => {
-    if (placed && !props.noFocus) ref.current?.querySelector<HTMLInputElement>("input.search-input, input.box")?.focus();
+    if (!placed) return;
+    if (!props.noFocus) ref.current?.querySelector<HTMLInputElement>("input.search-input, input.box")?.focus();
+    // A list opens at its current choice (in the middle), not at its top.
+    const on = ref.current?.querySelector<HTMLElement>(".menu-item.on");
+    const list = on?.closest<HTMLElement>(".menu-list");
+    if (on && list) list.scrollTop = on.offsetTop - list.offsetTop - (list.clientHeight - on.offsetHeight) / 2;
   }, [placed, props.noFocus]);
   useEffect(() => {
     const away = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (!ref.current?.contains(t) && !props.anchor.current?.contains(t)) props.onClose();
+      if (!ref.current?.contains(t) && !props.anchor.current?.contains(t)) props.onClose("away");
     };
     document.addEventListener("mousedown", away, true);
     return () => document.removeEventListener("mousedown", away, true);

@@ -4,50 +4,33 @@
 //! The catalog is every quest (the list, chain links for "Blizzard quests like this"), every
 //! gameobject with its type (starters, enders and "use object" targets), the creatures that
 //! are quest givers (the wizard's "Make X a quest giver"), and Blizzard's reward tables
-//! ([`crate::quest_rewards`]), which the page reads the same way.
+//! ([`crate::records::quests::rewards`]), which the page reads the same way.
 //!
 //! A quest's item starters are `item_template.start_quest` on each item: the page edits them as
-//! a list beside the record (`starters` in the save) and [`crate::quests::save_items`] moves
+//! a list beside the record (`starters` in the save) and [`crate::records::quests::save_items`] moves
 //! the items' rows.
 //!
 //! Call `quest.drops {items}` → `[[item, object, source, chance, quest_only]]`: where those
 //! items drop (the wizard's Collect step).
 
-use std::sync::Arc;
-
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::db::{Db, SpawnKind};
-use crate::quest_rewards::data;
-use crate::quests::{DropSource, NewQuest, QuestRecord, QUESTGIVER_FLAG};
-use crate::record::Record;
+use crate::db::{Db, Quest};
+use crate::records::spawns::SpawnKind;
+use crate::records::quests::rewards::data;
+use crate::records::quests::{DropSource, NewQuest, QuestRecord, QUESTGIVER_FLAG};
+use crate::records::record::Record;
 
-use super::editor::{plan_json, Kind, Shared};
+use super::editor::{stamp, Kind, Shared};
 use super::{WebMsgs, WebOut};
-
-pub struct Quest;
-
-fn ptr<T>(a: &Arc<T>) -> usize {
-    Arc::as_ptr(a) as *const u8 as usize
-}
 
 fn drops_json(d: &[DropSource]) -> Value {
     Value::Array(d.iter().map(|d| json!([d.item, d.object, d.source, d.chance, d.quest_only])).collect())
 }
 
 impl Kind for Quest {
-    const KEY: &'static str = "quest";
     const ALSO: &'static [&'static str] = &["drops"];
-    type Loaded = QuestRecord;
-
-    fn id(loaded: &QuestRecord) -> u32 {
-        loaded.entry
-    }
-
-    fn record(loaded: &QuestRecord) -> &Record {
-        &loaded.record
-    }
 
     /// The row the server uses, the items that start it, its script steps (read only) and
     /// where the items it asks for drop.
@@ -60,9 +43,9 @@ impl Kind for Quest {
                     .iter()
                     .map(|s| {
                         json!([
-                            crate::record::cell(s, "delay"),
-                            crate::record::cell(s, "command"),
-                            crate::record::cell(s, "comments")
+                            crate::records::record::cell(s, "delay"),
+                            crate::records::record::cell(s, "command"),
+                            crate::records::record::cell(s, "comments")
                         ])
                     })
                     .collect();
@@ -78,20 +61,17 @@ impl Kind for Quest {
         })
     }
 
-    fn ask_catalog(db: &mut Db) {
-        db.load_quest_catalog();
-    }
-
+    /// The quests, and the templates its objects and quest givers come from.
     fn catalog_stamp(db: &Db) -> usize {
-        ptr(&db.quests) ^ ptr(&db.templates).rotate_left(17)
+        stamp(&db.catalog::<Quest>()) ^ stamp(&db.templates).rotate_left(17)
     }
 
     /// `quests`: `[entry, title, level, min_level, zone, next_in_chain]`; `objects`: `[entry,
     /// name, type]`; `questgivers`: creatures with the quest-giver flag; `rewards`: Blizzard's
     /// tables (XP and level-60 money per level × step, usual money per level, quest shapes).
-    fn catalog(db: &Db) -> Value {
+    fn catalog_json(db: &Db) -> Value {
         let quests: Vec<Value> = db
-            .quests
+            .catalog::<Quest>()
             .iter()
             .map(|q| json!([q.entry, q.title, q.level, q.min_level, q.zone, q.next_in_chain]))
             .collect();
@@ -120,16 +100,8 @@ impl Kind for Quest {
         })
     }
 
-    fn load(db: &mut Db, id: u32) {
-        db.load_quest(id);
-    }
-
-    fn take_loaded(db: &mut Db) -> Option<Result<Box<QuestRecord>, String>> {
-        db.quest.take()
-    }
-
     /// `starters`: the items that start it, as edited (their `start_quest` is moved).
-    fn save(db: &mut Db, before: &QuestRecord, after: Record, args: &Value, label: String, _sh: &Shared) -> Result<(), String> {
+    fn to_save(before: &QuestRecord, _: &Record, args: &Value, _: &Shared) -> Result<Vec<u32>, String> {
         let starters: Vec<u32> = match args.get("starters") {
             Some(Value::Array(a)) => a.iter().map(|v| v.as_u64().unwrap_or(0) as u32).collect(),
             _ => before.item_starters.clone(),
@@ -137,24 +109,11 @@ impl Kind for Quest {
         if starters.contains(&0) {
             return Err("a starter has nothing picked".into());
         }
-        db.save_quest(before.clone(), after, starters, label);
-        Ok(())
-    }
-
-    fn take_saved(db: &mut Db) -> Option<bool> {
-        db.quest_saved.take()
-    }
-
-    fn ask_next_id(db: &mut Db) {
-        db.ask_next_quest();
-    }
-
-    fn next_id(db: &Db) -> Option<u32> {
-        db.next_quest
+        Ok(starters)
     }
 
     /// The wizard's quest ([`NewQuest`]; the id is picked again by the worker).
-    fn add(db: &mut Db, args: &Value, _open: Option<&QuestRecord>) -> Result<(), String> {
+    fn to_new(args: &Value, _open: Option<&QuestRecord>) -> Result<NewQuest, String> {
         let title = args["title"].as_str().unwrap_or("").trim().to_string();
         if title.is_empty() {
             return Err("it needs a title".into());
@@ -182,7 +141,7 @@ impl Kind for Quest {
         let text = |k: &str| args[k].as_str().unwrap_or("").to_string();
         let int = |k: &str, d: i64| args[k].as_i64().unwrap_or(d);
         let level = int("level", 1).clamp(1, 255);
-        db.add_quest(NewQuest {
+        Ok(NewQuest {
             entry: 0,
             title,
             level,
@@ -204,32 +163,7 @@ impl Kind for Quest {
             choice: pairs(&args["choice"], 6),
             fixed: pairs(&args["fixed"], 4),
             rep: (args["rep"][0].as_u64().unwrap_or(0) as u32, args["rep"][1].as_i64().unwrap_or(0)),
-        });
-        Ok(())
-    }
-
-    fn take_added(db: &mut Db) -> Option<Result<u32, String>> {
-        db.quest_added.take()
-    }
-
-    fn plan_delete(db: &mut Db, id: u32) -> Result<(), String> {
-        db.plan_quest_delete(id);
-        Ok(())
-    }
-
-    fn take_plan(db: &mut Db, _sh: &Shared) -> Option<Result<Value, String>> {
-        let p = db.quest_delete_plan.take()?;
-        Some(p.map(|p| plan_json(&p)))
-    }
-
-    // A quest has no lists of its own: the page asks one way only (`canDelete: "alone"`).
-    fn delete(db: &mut Db, id: u32, _with_lists: bool) -> Result<(), String> {
-        db.delete_quest(id);
-        Ok(())
-    }
-
-    fn take_deleted(db: &mut Db) -> Option<Result<Vec<String>, String>> {
-        db.quest_deleted.take().map(|r| r.map(|_| Vec::new()))
+        })
     }
 }
 

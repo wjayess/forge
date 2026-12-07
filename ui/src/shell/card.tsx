@@ -1,5 +1,5 @@
 // The selected spawn's card, top centre of the view: who it is, its ids, and ✏ into its
-// template's editor, every line centred. Nothing on it edits (Jacob's rule: a card shows
+// template's editor, every line centred. Nothing on it edits (rule: a card shows
 // identity only), it has no ? marks (his choice: they crowd it) and no ✖: Esc or a click on
 // nothing deselects.
 

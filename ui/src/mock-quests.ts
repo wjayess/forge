@@ -133,11 +133,13 @@ export function questCall(fn: string, args: any): { value: unknown } | null {
           entry: args.id,
           name: title(args.id),
           // "Hogger's Lair" names the Hogger quest as its next in chain.
-          blockers: args.id === 176 && quests.has(177) ? ["Quest Hogger's Lair (177) names it as its Next in chain."] : [],
-          just_blockers: [],
+          spawns: 0,
+          blockers: [],
+          fixable: args.id === 176 && quests.has(177) ? ["Quest Hogger's Lair (177), Next in chain: this link will be cleared."] : [],
           always: ["its template rows (1 row)", ...(args.id === 176 ? ["NPC Marshal Dughan (240) no longer starts this quest", "NPC Marshal Dughan (240) no longer ends this quest", "Item Westfall Deed (1307) no longer starts this quest"] : [])],
           notes: [],
           lists: [],
+          quests: [],
         },
       };
     case "quest.drops":

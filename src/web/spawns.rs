@@ -1,6 +1,6 @@
 //! A web editor's spawn buttons (🎯 N spawns, ✚ Place one), for kinds placed in the world:
 //!
-//! - `spawn.count {kind, entry}` → how many spawns of it the sandbox has (`kind`: "creature" or
+//! - `spawn.count {kind, entry}` → how many spawns of it there are (`kind`: "creature" or
 //!   "gameobject"), counted again after the history moves;
 //! - `spawn.goto {kind, entry}`: the nearest one (the camera's map first) is looked up, the
 //!   camera flies to it and selects it once it's in; answered when it's found (or not);
@@ -13,7 +13,8 @@
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::db::{Db, SpawnKind};
+use crate::db::Db;
+use crate::records::spawns::SpawnKind;
 
 use super::{WebMsgs, WebOut};
 
@@ -42,9 +43,9 @@ fn kind_of(args: &Value) -> Result<SpawnKind, String> {
 pub fn drive(
     mut st: ResMut<WebSpawns>,
     mut db: ResMut<Db>,
-    nav: Res<crate::nav::NavReadout>,
-    mut tool: ResMut<crate::spawn_edit::SpawnEdit>,
-    mut teleport: MessageWriter<crate::nav::Teleport>,
+    nav: Res<crate::world::nav::NavReadout>,
+    mut tool: ResMut<crate::world::spawn_edit::SpawnEdit>,
+    mut teleport: MessageWriter<crate::world::nav::Teleport>,
     msgs: Res<WebMsgs>,
     mut out: ResMut<WebOut>,
 ) {
@@ -71,11 +72,11 @@ pub fn drive(
                 st.going = Some((c.id, kind, entry));
             }
             "spawn.place" => {
-                if db.sandbox_ready() {
+                if db.is_connected() {
                     tool.place(kind, entry);
                     out.reply(c.id, Ok(Value::Null));
                 } else {
-                    out.reply(c.id, Err(crate::editing::NEEDS_SANDBOX.into()));
+                    out.reply(c.id, Err(crate::world::editing::NEEDS_DATABASE.into()));
                 }
             }
             other => out.reply(c.id, Err(format!("forge has no \"{other}\""))),
@@ -93,7 +94,7 @@ pub fn drive(
             .templates
             .iter()
             .map(|t| {
-                let go_type = crate::go_types::type_name(i64::from(t.go_type));
+                let go_type = crate::records::gameobjects::types::type_name(i64::from(t.go_type));
                 json!([u8::from(t.kind == SpawnKind::GameObject), t.entry, t.name, t.subname, t.level.0, t.level.1, go_type])
             })
             .collect();
@@ -119,10 +120,10 @@ pub fn drive(
             st.going = None;
             match found {
                 Ok(f) if f.kind == kind && f.entry == entry => {
-                    teleport.write(crate::nav::Teleport {
+                    teleport.write(crate::world::nav::Teleport {
                         map: f.map,
                         pos: f.pos,
-                        view: crate::nav::TeleportView::Frame,
+                        view: crate::world::nav::TeleportView::Frame,
                     });
                     tool.select_when_here(f.kind, f.entry, f.pos);
                     out.reply(call, Ok(Value::Null));

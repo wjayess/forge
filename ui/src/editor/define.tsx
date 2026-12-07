@@ -16,8 +16,9 @@
 //     }),
 //   });
 //
-// and one line in app/windows.ts (`import "../editors/item"`). On forge's side the kind is one
-// `impl Kind` (src/web/editor.rs).
+// in a folder of its own (editors/item/: index.tsx is this call, the rest what it is made of),
+// and one line in app/windows.ts (`import "../editors/item"`). On forge's side the kind is an
+// `impl RecordKind` (src/db/kinds/: its rows) and an `impl Kind` (src/web/: its JSON).
 //
 // Everything a window does that isn't about the kind comes with it: the searchable list, the
 // header with Save / Revert / ✚ New, tabs with "Find a field", ? on every field, Other,
@@ -26,13 +27,14 @@
 
 import { ComponentType, useMemo } from "react";
 import { useTopic } from "../bridge";
-import type { ListItem } from "../kit/layout";
+import type { ListItem } from "../kit/recordlist";
 import { defineWindow } from "../kit/windows";
 import { RecordEditor } from "./RecordEditor";
 import type { EditorSpec } from "./spec";
 
-/** What every editor window is opened with: `openWindow(name, { id })` shows that record. */
-export type EditorProps = { close: () => void; id?: number };
+/** What every editor window is opened with: `openWindow(name, { id })` shows that record;
+ *  `{ create: true }` opens on its ✚ New wizard (an id box's "✚ New …"). */
+export type EditorProps = { close: () => void; id?: number; fresh?: boolean; create?: boolean };
 
 export type EditorDef<X, Catalog, Names, State = undefined, Props extends object = {}> = {
   /** The window's name, for `openWindow`. */
@@ -62,9 +64,9 @@ export function defineEditor<X, Catalog, Names, State = undefined, Props extends
     const state = def.useState ? def.useState(props) : (undefined as State);
     const spec = useMemo(() => ({ ...def.spec(names, state), key: def.key }), [names, state]);
     const items = useMemo(() => def.items(names), [names]);
-    return <RecordEditor spec={spec} items={items} open={props.id} close={props.close} />;
+    return <RecordEditor spec={spec} window={def.window} items={items} open={props.id} fresh={props.fresh} create={props.create} close={props.close} />;
   }
   Editor.displayName = `${def.key} editor`;
-  defineWindow<Props & { id?: number }>(def.window, Editor);
+  defineWindow<Props & { id?: number; fresh?: boolean; create?: boolean }>(def.window, Editor);
   return Editor;
 }

@@ -1,12 +1,11 @@
-// What forge works with: the client and server folders, and its sandbox.
+// What forge works with: the client and server folders, and the changes folder.
 //
 // `StartMenu` is the popup forge always opens on: the rest of the program is dimmed behind
-// it and there is no world yet. It checks the two folders and the sandbox, builds the
-// sandbox (or builds it again), and Continue starts the world behind the loading screen; the
-// yellow line under Continue says what is still in the way. The sandbox lives beside forge:
-// where it is never shows (Jacob's rule: nobody needs to know).
+// it and there is no world yet. It checks the three folders and the database, and Continue
+// starts the world behind the loading screen; the yellow line under Continue says what is
+// still in the way.
 //
-// `FolderFields` is the two folders themselves, which Settings › Folders shows too.
+// `FolderFields` is the folders themselves, which Settings › Folders shows too.
 // forge keeps the "start" topic current and answers `start.*` (`src/setup.rs`).
 
 import { ReactNode, useEffect, useState } from "react";
@@ -15,7 +14,7 @@ import { Copy, Cut } from "../kit/basics";
 import { TextBox } from "../kit/boxes";
 import { Label } from "../kit/layout";
 import { notify } from "../kit/toasts";
-import { ask, Modal } from "../kit/windows";
+import { Modal, Submit } from "../kit/windows";
 import { DatabaseFields, DbForm } from "./dbform";
 
 type Found = { text: string; ok: boolean; note: string };
@@ -26,13 +25,9 @@ export type Start = {
   config: string;
   client: Found;
   server: Found;
-  sandbox: {
-    state: "waiting" | "checking" | "missing" | "building" | "ready";
-    note: string;
-    /** Entries in the history: Start over shows for a missing sandbox only when there are some. */
-    history: number;
-    progress: { stage: string; done: number; total: number } | null;
-  };
+  changes: Found;
+  /** Everything forge needs of the database: reachable, writable, its own tables there. */
+  ready: { state: "waiting" | "checking" | "missing" | "ready"; note: string };
   /** ok: forge's own database login works with these settings (null = not tried yet). */
   database: {
     form: DbForm;
@@ -79,7 +74,7 @@ function Folder(p: { name: string; field: string; help: string; hint: string; te
 
 const Verdict = ({ f }: { f: Found }) => (f.note ? <span className={f.ok ? "ok" : "red"}>{f.ok ? `✔ ${f.note}` : f.note}</span> : null);
 
-/** The two folders. */
+/** The three folders. */
 export function FolderFields({ s }: { s: Start }) {
   return (
     <>
@@ -101,101 +96,16 @@ export function FolderFields({ s }: { s: Start }) {
       >
         <Verdict f={s.server} />
       </Folder>
+      <Folder
+        name="Changes folder"
+        field="changes"
+        text={s.changes.text}
+        hint="where your changes are kept (e.g. WoWServer/changes)"
+        help="Everything you change, as small text files: one per changed record, holding only what differs and what it was before. It is the one thing to back up or copy to another computer; forge makes the database match it each time it opens."
+      >
+        <Verdict f={s.changes} />
+      </Folder>
     </>
-  );
-}
-
-/** "Build it again?": Settings › Sandbox and the start menu ask the same. */
-export async function confirmRebuild() {
-  const pick = await ask({
-    title: "Rebuild the sandbox",
-    body: "Copy the real world database and data folders again, then make every change in the history again on top. Changes that no longer fit are marked undone. Takes about a minute; the real server is only read.",
-    esc: "cancel",
-    buttons: [
-      { key: "rebuild", label: "Rebuild", white: true },
-      { key: "cancel", label: "Cancel" },
-    ],
-  });
-  return pick === "rebuild";
-}
-
-const HELP_SANDBOX =
-  "What forge edits instead of your real server and client: a copy of the world database, and the client's and server's data as hard links (no extra disk space). Every change is kept in the history; Publish sends changes to the real server. Building it again copies the real ones afresh and makes your changes again on top.";
-
-/** "Forget everything?": Settings › Sandbox and the start menu ask the same. */
-export async function confirmStartOver() {
-  const pick = await ask({
-    title: "Start over",
-    body: "Forget every change in the history and build a clean sandbox: the real server and client exactly as they are now. Changes you haven't published are lost for good and can't be brought back. What you have published stays on the real server. Takes about a minute.",
-    esc: "cancel",
-    buttons: [
-      { key: "over", label: "Start over" },
-      { key: "cancel", label: "Cancel", white: true },
-    ],
-  });
-  return pick === "over";
-}
-
-const HELP_START_OVER = "Forget every change in the history and build a clean sandbox from the real server (asks first)";
-
-/** The sandbox on the start menu: how it is, and Build / Rebuild / Start over. */
-function SandboxLine({ s }: { s: Start }) {
-  const sb = s.sandbox;
-  const folders = s.client.ok && s.server.ok;
-  const build = () => void startCall("start.build");
-  const startOver = () => void confirmStartOver().then((yes) => yes && startCall("start.build", { fresh: true }));
-  return (
-    <div className="start-field">
-      <Label name="Sandbox" help={HELP_SANDBOX} />
-      {sb.state === "building" ? (
-        <>
-          <span className="weak small">{sb.progress?.stage ?? "Starting…"}</span>
-          <div className="progress">
-            <div
-              style={{
-                width: `${sb.progress && sb.progress.total > 0 ? Math.round((100 * sb.progress.done) / sb.progress.total) : 0}%`,
-              }}
-            />
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="row">
-            {sb.state === "ready" ? (
-              <button
-                title="Copy the real world database and data again, then make every change in the history again on top"
-                onClick={() => void confirmRebuild().then((yes) => yes && build())}
-              >
-                Rebuild…
-              </button>
-            ) : (
-              <button
-                className="white"
-                disabled={!folders || sb.state !== "missing"}
-                title={
-                  folders
-                    ? "Copies the world database (about a minute) and links the client's and server's data. The real ones are only read."
-                    : "Choose the client and server folders first"
-                }
-                onClick={build}
-              >
-                Build the sandbox
-              </button>
-            )}
-            {folders && (sb.state === "ready" || (sb.state === "missing" && sb.history > 0)) && (
-              <button title={HELP_START_OVER} onClick={startOver}>
-                Start over…
-              </button>
-            )}
-          </div>
-          {sb.state === "ready" && <span className="ok">{`✔ ${sb.note}`}</span>}
-          {sb.state === "missing" && sb.note !== s.why && <span className="amber">{sb.note}</span>}
-          {(sb.state === "waiting" || sb.state === "checking") && (
-            <span className="weak">{folders ? "Looking for it…" : "Needs the client and server folders first."}</span>
-          )}
-        </>
-      )}
-    </div>
   );
 }
 
@@ -208,9 +118,8 @@ export function StartMenu() {
     // Nothing closes it but Continue or Quit.
     <Modal title="forge" width={700} onClose={() => {}}>
       <div className="start scroll">
-        <span className="start-lead">forge edits a sandbox of your server and client: it never changes the real ones until you publish.</span>
+        <span className="start-lead">forge edits your server directly and keeps every change as a small file in the changes folder.</span>
         <FolderFields s={s} />
-        <SandboxLine s={s} />
         <div className="start-field">
           <div className="row weak" onClick={() => setDb(!db)}>
             {db ? "⏷" : "⏵"} Database connection
@@ -226,12 +135,14 @@ export function StartMenu() {
               onChange={(form) => void startCall("start.database", { form })}
             />
           )}
+          {s.ready.state === "ready" && <span className="ok">{`✔ ${s.ready.note}`}</span>}
+          {s.ready.state === "missing" && s.ready.note !== s.why && <span className="amber">{s.ready.note}</span>}
         </div>
       </div>
       <div className="start-buttons">
-        <button className="white start-continue" disabled={s.why !== null} onClick={() => void startCall("start.continue")}>
+        <Submit className="start-continue" disabled={s.why !== null} onClick={() => void startCall("start.continue")}>
           Continue
-        </button>
+        </Submit>
         <button onClick={() => void startCall("start.quit")}>Quit</button>
       </div>
       {s.why && <span className="amber">{s.why}</span>}

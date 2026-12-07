@@ -9,7 +9,7 @@
 //!   "Shared…" and the shared drop lists a loot row can roll.
 //! - `list.name {kind, id, name}`: name a shared list (topic `list.names` follows).
 //! - `loot.suggest {item, rank, grouped}` → `{chance, why}` or null: Blizzard's usual chance
-//!   ([`crate::loot_suggest`]).
+//!   ([`crate::records::lists::loot_suggest`]).
 //!
 //! [`to_saves`] turns the page's lists into [`AttachedSave`]s for a kind's save.
 
@@ -20,8 +20,8 @@ use bevy::prelude::*;
 use serde_json::{json, Value};
 
 use crate::db::Db;
-use crate::lists::Owner;
-use crate::lists::{self, AttachedSave, ListRecord, User};
+use crate::records::lists::Owner;
+use crate::records::lists::{self, AttachedSave, ListRecord, User};
 
 use super::{wire, WebMsgs, WebOut};
 
@@ -90,9 +90,9 @@ fn gossip_json(g: &lists::GossipInfo) -> Value {
         "poi": by_id(&g.poi),
         "next_text": g.next_text,
         "next_broadcast": g.next_broadcast,
-        "icons": crate::list_gossip::ICONS.iter().map(|(v, n)| json!([v, n])).collect::<Vec<_>>(),
-        "actions": crate::list_gossip::ACTIONS.iter().map(|(k, n, flag, icon)| json!([k, n, flag, icon])).collect::<Vec<_>>(),
-        "npc_flags": crate::creatures::NPC_FLAGS.iter().map(|(b, n)| json!([b, n])).collect::<Vec<_>>(),
+        "icons": crate::records::lists::gossip::ICONS.iter().map(|(v, n)| json!([v, n])).collect::<Vec<_>>(),
+        "actions": crate::records::lists::gossip::ACTIONS.iter().map(|(k, n, flag, icon)| json!([k, n, flag, icon])).collect::<Vec<_>>(),
+        "npc_flags": crate::records::creatures::NPC_FLAGS.iter().map(|(b, n)| json!([b, n])).collect::<Vec<_>>(),
     })
 }
 

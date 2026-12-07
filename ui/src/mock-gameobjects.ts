@@ -51,6 +51,7 @@ function load(id: number) {
     ends: id === 31 ? [176] : [],
     scripts: {},
     quest_use: { loot: { 2843: [[5498, "Small Lustrous Pearl"]] }, objective_of: [] },
+    objective_of: [],
     record: {
       parts: [{ table: "gameobject_template", rows: [r] }, { table: "locales_gameobject", rows: [] }],
       defaults: [["gameobject_template", go(0, "", 0, 0, {})], ["locales_gameobject", [["entry", { u: 0 }], ...[1, 2, 3, 4, 5, 6, 7, 8].map((n): [string, Cell] => [`name_loc${n}`, { s: "" }])]]],
@@ -71,7 +72,7 @@ export function goCall(fn: string, args: any): { value: unknown } | null {
     case "gameobject.next_id":
       return { value: Math.max(...objects.keys()) + 1 };
     case "gameobject.plan_delete":
-      return { value: { entry: args.id, name: "Battered Chest", blockers: ["12 spawns: delete them first"], just_blockers: [], always: ["its gameobject_template row"], notes: [], lists: [] } };
+      return { value: { entry: args.id, name: "Battered Chest", spawns: 12, blockers: ["Condition 900 checks for it."], fixable: ["Use objective for Quest Use it (11): this objective will be removed."], always: ["its 12 spawns in the world, with their own rows (12 rows in all)", "its template rows (1 row)"], notes: [], lists: [], quests: [] } };
     case "spawn.count":
       return { value: args.entry === 2843 ? 12 : 0 };
     case "list.load":
@@ -116,5 +117,5 @@ export const GO_TOPICS: Record<string, () => unknown> = {
   "gameobject.catalog": goCatalog,
   "names.items": () => [[2209, "Kris"], [5498, "Small Lustrous Pearl"], [1931, "Huge Gnoll Claw"], [2236, "Militia Hammer"], [2237, "Patrol Boots"], [1307, "Gold Pickup Schedule"]],
   "names.go_displays": () => [[10, "Chest02 · Battered Chest"], [23, "LionStatue · Old Lion Statue"]],
-  "names.factions": () => [[0, "None", "Friendly", "#00ff00"], [12, "Stormwind", "Friendly", "#00ff00"], [14, "Monster", "Hostile", "#ff0000"]],
+  "names.factions": () => [[0, "None", "Friendly", "#00ff00", 0], [11, "Stormwind", "Friendly", "#00ff00", 72], [12, "Stormwind", "Friendly", "#00ff00", 72], [14, "Monster", "Hostile", "#ff0000", 0]],
 };

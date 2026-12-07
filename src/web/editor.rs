@@ -1,32 +1,34 @@
 //! What every web editor needs from forge, written once. An editor's back end is one
-//! [`Kind`]: where its list, its records and its saves come from. [`add`] gives it the calls
-//! and the topic the page's `RecordEditor` uses:
+//! [`Kind`]: a kind of record the worker handles ([`RecordKind`]), and what the page says and
+//! hears about it. [`add`] gives it the calls and the topic the page's `RecordEditor` uses:
 //!
-//! - topic `<key>.catalog`: the list and the names, sent again whenever they change;
-//! - `<key>.load {id}` → `{id, record, …extra}`;
-//! - `<key>.save {id, record, label, …}` → `{saved, record}` (the record as it now is);
-//! - `<key>.next_id` → the next free id; `<key>.add {…}` → the new record's id;
-//! - `<key>.preview {record}`: the edited copy, for the live model preview (kinds with one);
-//! - `<key>.plan_delete {id}` → what deleting it would do, `<key>.delete {id, with_lists}` →
+//! - topic `<name>.catalog`: the list and the names, sent again whenever they change;
+//! - `<name>.load {id}` → `{id, record, …extra}`;
+//! - `<name>.save {id, record, label, …}` → `{saved, record}` (the record as it now is);
+//! - `<name>.next_id` → the next free id; `<name>.add {…}` → the new record's id;
+//! - `<name>.preview {record}`: the edited copy, for the live model preview (kinds with one);
+//! - `<name>.plan_delete {id}` → what deleting it would do, `<name>.delete {id, fix}` →
 //!   `{kept}` (kinds that can be deleted).
 //!
 //! The page edits a copy of the record and sends it whole to save; forge keeps the record as
 //! it was loaded (Save's "before", and the new rows' defaults and number ranges).
 //!
-//! A new editor: a type with `impl Kind`, and `editor::add::<It>(app)` in [`super::WebPlugin`].
-//! [`super::display`] is the worked example.
+//! A new editor: its kind of record (`impl RecordKind`, in `db/kinds/`), `impl Kind` for it
+//! in a file here, and `editor::add::<It>(app)` in [`super::WebPlugin`]. [`super::display`] is
+//! the worked example.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
-use std::marker::PhantomData;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::catalog::Catalogs;
-use crate::db::Db;
-use crate::record::Record;
+use crate::client::catalog::Catalogs;
+use crate::records::delete::DeletePlan;
+use crate::db::{Db, RecordKind};
+use crate::records::record::Record;
 
 use super::preview::{Model, WebPreview};
 use super::lists::WebLists;
@@ -37,57 +39,38 @@ use super::{wire, WebCalls, WebMsgs, WebOut};
 pub struct Shared<'a> {
     pub cat: &'a Catalogs,
     pub lists: &'a WebLists,
-    /// The client's creature display tables as the world uses them (the sandbox's once it exists).
-    pub tables: Option<&'a crate::models::DisplayTables>,
+    /// The client's creature display tables as the world uses them.
+    pub tables: Option<&'a crate::world::models::DisplayTables>,
 }
 
-/// One kind of record the page edits (a display, an item, a quest…): how forge's database
-/// worker ([`Db`]) lists, loads, saves and makes them.
-pub trait Kind: Send + Sync + 'static {
-    /// The page's name for the kind: its calls are `<KEY>.load`…, its topic `<KEY>.catalog`.
-    const KEY: &'static str;
-    /// Calls named `<KEY>.<this>` that a system of the kind's own answers (`quest.drops`):
+/// One kind of record the page edits: a [`RecordKind`] (how the worker lists, reads, saves,
+/// makes and deletes them), and here what the page says and hears about it. Its calls are
+/// `<NAME>.load`…, its topic `<NAME>.catalog`.
+pub trait Kind: RecordKind {
+    /// Calls named `<NAME>.<this>` that a system of the kind's own answers (`quest.drops`):
     /// the editor leaves them alone.
     const ALSO: &'static [&'static str] = &[];
-    /// A record as the worker loads it.
-    type Loaded: Clone + Send + Sync + 'static;
-    fn id(loaded: &Self::Loaded) -> u32;
-    fn record(loaded: &Self::Loaded) -> &Record;
+
     /// What the page gets with a record beside its id and rows (who uses it, next free ids…):
     /// a JSON object.
     fn extra(_loaded: &Self::Loaded) -> Value {
         json!({})
     }
 
-    /// Ask the worker for the list and names.
-    fn ask_catalog(db: &mut Db);
-    /// Read the list again after the history moved (an undo or redo may add or remove a
-    /// record): the whole catalog unless the kind has a lighter way.
-    fn refresh_catalog(db: &mut Db) {
-        Self::ask_catalog(db);
+    /// The list and the names as the page reads them.
+    fn catalog_json(db: &Db) -> Value;
+    /// Changes whenever what [`Kind::catalog_json`] reads does (the catalog is sent to the
+    /// page again then): the kind's own catalog, unless it reads more.
+    fn catalog_stamp(db: &Db) -> usize {
+        stamp(&db.catalog::<Self>())
     }
-    /// Changes whenever the catalog does (its address); it is sent to the page again then.
-    fn catalog_stamp(db: &Db) -> usize;
-    fn catalog(db: &Db) -> Value;
 
-    /// Ask the worker for a record…
-    fn load(db: &mut Db, id: u32);
-    /// …and take its answer (also the record as it is after a save).
-    fn take_loaded(db: &mut Db) -> Option<Result<Box<Self::Loaded>, String>>;
-    /// Save `after` over `before` as one history entry called `label`. `args` is the page's
-    /// whole call, for what a kind adds to it (how to save a shared record, its lists…).
-    fn save(db: &mut Db, before: &Self::Loaded, after: Record, args: &Value, label: String, sh: &Shared) -> Result<(), String>;
-    /// Whether the save was written (comes with the record's answer).
-    fn take_saved(db: &mut Db) -> Option<bool>;
-
-    /// Ask for the next free id, and read it once known.
-    fn ask_next_id(db: &mut Db);
-    fn next_id(db: &Db) -> Option<u32>;
-    /// Make a new record from the wizard's `args` (`open`: the record the editor has open, to
-    /// start from)…
-    fn add(db: &mut Db, args: &Value, open: Option<&Self::Loaded>) -> Result<(), String>;
-    /// …and take the new record's id.
-    fn take_added(db: &mut Db) -> Option<Result<u32, String>>;
+    /// What a save carries besides the record's rows, read from the page's call (`args`: all
+    /// of it): how to save a shared record, its lists…
+    fn to_save(before: &Self::Loaded, after: &Record, args: &Value, sh: &Shared) -> Result<Self::Save, String>;
+    /// The new record the wizard's `args` ask for (`open`: the record the editor has open, to
+    /// start from). Its id is picked by the worker.
+    fn to_new(args: &Value, open: Option<&Self::Loaded>) -> Result<Self::New, String>;
 
     /// The model to show beside the record (`Some(None)`: there is none to show), for kinds
     /// with a live preview. `look`: what the page picked to show when the record alone doesn't
@@ -96,36 +79,28 @@ pub trait Kind: Send + Sync + 'static {
         None
     }
 
-    /// Ask what deleting record `id` would do (kinds that can't be deleted refuse)…
-    fn plan_delete(_db: &mut Db, _id: u32) -> Result<(), String> {
-        Err(format!("a {} can't be deleted here", Self::KEY))
-    }
-    /// …and take the answer: `{entry, name, blockers, just_blockers, always, notes, lists}`
-    /// ([`plan_json`]).
-    fn take_plan(_db: &mut Db, _sh: &Shared) -> Option<Result<Value, String>> {
-        None
-    }
-    /// Delete it (with its lists only nothing else uses, when `with_lists`)…
-    fn delete(_db: &mut Db, _id: u32, _with_lists: bool) -> Result<(), String> {
-        Err(format!("a {} can't be deleted here", Self::KEY))
-    }
-    /// …and take the answer: what was kept because others use it.
-    fn take_deleted(_db: &mut Db) -> Option<Result<Vec<String>, String>> {
-        None
-    }
+    /// What only forge's client side knows about a delete, added to the worker's plan.
+    fn finish_plan(_plan: &mut DeletePlan, _sh: &Shared) {}
+}
+
+/// A stamp for [`Kind::catalog_stamp`]: where `shared` is, which changes when it is read again.
+pub fn stamp<T>(shared: &Arc<T>) -> usize {
+    Arc::as_ptr(shared) as usize
 }
 
 /// A delete plan as the page's prompt reads it.
-pub fn plan_json(p: &crate::creature_delete::DeletePlan) -> Value {
+fn plan_json(p: &DeletePlan) -> Value {
     json!({
         "entry": p.entry,
         "name": p.name,
         "spawns": p.spawns,
         "blockers": p.blockers,
-        "just_blockers": p.just_blockers,
+        "fixable": p.fixable,
         "always": p.always,
         "notes": p.notes,
         "lists": p.lists.iter().map(|l| json!({"title": l.title, "shared_with": l.shared_with})).collect::<Vec<_>>(),
+        // Quests deleted with it (it was their only objective): what each takes and changes.
+        "quests": p.quests.iter().map(|q| json!({"entry": q.entry, "name": q.name, "always": q.always, "fixable": q.fixable, "notes": q.notes})).collect::<Vec<_>>(),
     })
 }
 
@@ -138,7 +113,8 @@ enum Job {
     Save { call: u64, args: Value },
 }
 
-/// A kind's state between frames: what the page waits for, and the record it has open.
+/// The page's editor of kind `K`, as forge sees it between frames: what the page waits for,
+/// and the record it has open.
 #[derive(Resource)]
 pub struct Port<K: Kind> {
     /// The page's editor is open (it watches the catalog).
@@ -146,25 +122,25 @@ pub struct Port<K: Kind> {
     asked_catalog: bool,
     /// [`Db::history_gen`] when the catalog was last asked for.
     catalog_history: u64,
-    /// The catalog last sent.
+    /// The stamp of the catalog last sent.
     sent_catalog: usize,
     /// `load` and `save` calls waiting their turn, oldest first.
     jobs: VecDeque<Job>,
     /// The first of them is with the worker.
     asked: bool,
+    /// The calls waiting for each of the worker's other answers.
     next_id: Vec<u64>,
     add: Option<u64>,
     plan: Option<u64>,
     delete: Option<u64>,
     /// The record as last loaded: Save's "before".
-    loaded: Option<Box<K::Loaded>>,
-    /// The page's edited copy, for the preview (and what it hashes to, with the look).
+    loaded: Option<Arc<K::Loaded>>,
+    /// The page's edited copy, for the preview (and what it hashes to).
     edit: Option<(u64, Record)>,
-    /// What the page picked to show in the preview (`<key>.preview`'s `look`).
+    /// What the page picked to show in the preview (`<name>.preview`'s `look`).
     look: Value,
     /// This port set [`WebPreview::model`] (and clears it when its editor closes).
     previewing: bool,
-    kind: PhantomData<fn() -> K>,
 }
 
 impl<K: Kind> Default for Port<K> {
@@ -184,7 +160,6 @@ impl<K: Kind> Default for Port<K> {
             edit: None,
             look: Value::Null,
             previewing: false,
-            kind: PhantomData,
         }
     }
 }
@@ -201,213 +176,244 @@ pub struct Saves;
 /// Give the page an editor of kind `K`.
 pub fn add<K: Kind>(app: &mut App) {
     app.init_resource::<Port<K>>().add_systems(Update, drive::<K>.in_set(WebEditors).in_set(Saves));
-    app.world_mut().resource_mut::<WebCalls>().0.push(K::KEY);
+    app.world_mut().resource_mut::<WebCalls>().0.push(K::NAME);
 }
 
+/// One frame of an editor: what the page asked, what the worker answered, what the page is
+/// told.
 fn drive<K: Kind>(
-    mut st: ResMut<Port<K>>,
+    mut port: ResMut<Port<K>>,
     mut db: ResMut<Db>,
     msgs: Res<WebMsgs>,
     mut out: ResMut<WebOut>,
     mut preview: ResMut<WebPreview>,
-    (cat, lists, tables): (Res<Catalogs>, Res<WebLists>, Option<Res<crate::models::DisplayTables>>),
+    (cat, lists, tables): (Res<Catalogs>, Res<WebLists>, Option<Res<crate::world::models::DisplayTables>>),
 ) {
-    let st = &mut *st;
     let sh = Shared { cat: &cat, lists: &lists, tables: tables.as_deref() };
-    let topic = format!("{}.catalog", K::KEY);
     if msgs.ready() {
-        // The page started again: nothing it asked before is waited for.
-        let previewing = st.previewing;
-        *st = Port::default();
-        if previewing {
+        port.restart(&mut preview);
+    }
+    port.hear(&msgs, &mut db, &mut out, &mut preview);
+    port.follow_catalog(&mut db, &mut out);
+    port.run_jobs(&mut db, &mut out, &sh);
+    port.pass_answers(&mut db, &mut out, &sh);
+    port.show_preview(&db, &mut preview, &sh);
+}
+
+impl<K: Kind> Port<K> {
+    /// The page started again: nothing it asked before is waited for.
+    fn restart(&mut self, preview: &mut WebPreview) {
+        self.stop_preview(preview);
+        *self = Port::default();
+    }
+
+    fn stop_preview(&mut self, preview: &mut WebPreview) {
+        if std::mem::take(&mut self.previewing) {
             preview.model = None;
         }
     }
-    for m in &msgs.0 {
-        let t = m["t"].as_str().unwrap_or("");
-        if t == "sub" && m["topic"] == *topic {
-            st.open = true;
-            st.sent_catalog = 0;
-        } else if t == "unsub" && m["topic"] == *topic {
-            // The page's editor closed: no preview. The record stays (Save's "before"): the
-            // page opens on it again without reading it when nothing has changed since.
-            st.open = false;
-            st.edit = None;
-            if std::mem::take(&mut st.previewing) {
-                preview.model = None;
+
+    /// The page's messages and calls: reads and saves join the queue, the rest goes to the
+    /// worker at once.
+    fn hear(&mut self, msgs: &WebMsgs, db: &mut Db, out: &mut WebOut, preview: &mut WebPreview) {
+        let topic = catalog_topic::<K>();
+        for m in &msgs.0 {
+            let t = m["t"].as_str().unwrap_or("");
+            if t == "sub" && m["topic"] == *topic {
+                self.open = true;
+                self.sent_catalog = 0;
+            } else if t == "unsub" && m["topic"] == *topic {
+                // The page's editor closed: no preview. The record stays (Save's "before"): the
+                // page opens on it again without reading it when nothing has changed since.
+                self.open = false;
+                self.edit = None;
+                self.stop_preview(preview);
+            } else if t.strip_suffix(".preview") == Some(K::NAME) {
+                self.look = m.get("look").cloned().unwrap_or(Value::Null);
+                self.edit = match (&self.loaded, m.get("record").filter(|r| !r.is_null())) {
+                    (Some(loaded), Some(r)) => wire::to_record(r, K::record(loaded)).ok().map(|rec| {
+                        let mut h = DefaultHasher::new();
+                        r.to_string().hash(&mut h);
+                        (h.finish(), rec)
+                    }),
+                    _ => None,
+                };
             }
-        } else if t.strip_suffix(".preview") == Some(K::KEY) {
-            st.look = m.get("look").cloned().unwrap_or(Value::Null);
-            st.edit = match (&st.loaded, m.get("record").filter(|r| !r.is_null())) {
-                (Some(loaded), Some(r)) => wire::to_record(r, K::record(loaded)).ok().map(|rec| {
-                    let mut h = DefaultHasher::new();
-                    r.to_string().hash(&mut h);
-                    (h.finish(), rec)
-                }),
-                _ => None,
-            };
         }
-    }
-    let prefix = format!("{}.", K::KEY);
-    for c in msgs.calls(&prefix) {
-        match &c.name[prefix.len()..] {
-            "load" => st.jobs.push_back(Job::Load { call: c.id, id: c.args["id"].as_u64().unwrap_or(0) as u32 }),
-            "save" => st.jobs.push_back(Job::Save { call: c.id, args: c.args.clone() }),
-            "next_id" => {
-                K::ask_next_id(&mut db);
-                st.next_id.push(c.id);
-            }
-            "add" => match K::add(&mut db, c.args, st.loaded.as_deref()) {
-                Ok(()) => st.add = Some(c.id),
-                Err(e) => out.reply(c.id, Err(e)),
-            },
-            "plan_delete" => match K::plan_delete(&mut db, c.args["id"].as_u64().unwrap_or(0) as u32) {
-                Ok(()) => st.plan = Some(c.id),
-                Err(e) => out.reply(c.id, Err(e)),
-            },
-            "delete" => {
-                let id = c.args["id"].as_u64().unwrap_or(0) as u32;
-                match K::delete(&mut db, id, c.args["with_lists"].as_bool().unwrap_or(false)) {
-                    Ok(()) => st.delete = Some(c.id),
+        let prefix = format!("{}.", K::NAME);
+        let id_of = |args: &Value| args["id"].as_u64().unwrap_or(0) as u32;
+        for c in msgs.calls(&prefix) {
+            match &c.name[prefix.len()..] {
+                "load" => self.jobs.push_back(Job::Load { call: c.id, id: id_of(c.args) }),
+                "save" => self.jobs.push_back(Job::Save { call: c.id, args: c.args.clone() }),
+                "next_id" => {
+                    db.ask_next_id::<K>();
+                    self.next_id.push(c.id);
+                }
+                "add" => match K::to_new(c.args, self.loaded.as_deref()) {
+                    Ok(new) => {
+                        db.add::<K>(new);
+                        self.add = Some(c.id);
+                    }
                     Err(e) => out.reply(c.id, Err(e)),
+                },
+                "plan_delete" => {
+                    db.plan_delete::<K>(id_of(c.args));
+                    self.plan = Some(c.id);
                 }
+                "delete" => {
+                    db.delete::<K>(id_of(c.args), c.args["fix"].as_bool().unwrap_or(false));
+                    self.delete = Some(c.id);
+                }
+                other if K::ALSO.contains(&other) => {}
+                other => out.reply(c.id, Err(format!("forge has no \"{}.{other}\"", K::NAME))),
             }
-            other if K::ALSO.contains(&other) => {}
-            other => out.reply(c.id, Err(format!("forge has no \"{}.{other}\"", K::KEY))),
         }
     }
 
-    // The catalog, again whenever a new one is read.
-    if st.open && db.is_connected() {
-        if !st.asked_catalog {
-            K::ask_catalog(&mut db);
-            st.asked_catalog = true;
-            st.catalog_history = db.history_gen;
-        } else if st.catalog_history != db.history_gen {
-            // An undo or redo may have added or removed a record: the list follows.
-            st.catalog_history = db.history_gen;
-            K::refresh_catalog(&mut db);
+    /// The catalog, read when the editor opens and again whenever the history moves (an undo
+    /// or redo may add or remove a record), and sent to the page whenever it changed.
+    fn follow_catalog(&mut self, db: &mut Db, out: &mut WebOut) {
+        if !self.open || !db.is_connected() {
+            return;
         }
-        let at = K::catalog_stamp(&db);
-        if st.sent_catalog != at {
-            st.sent_catalog = at;
-            out.push(&topic, K::catalog(&db));
+        if !self.asked_catalog || self.catalog_history != db.history_gen {
+            self.asked_catalog = true;
+            self.catalog_history = db.history_gen;
+            db.ask_catalog::<K>();
+        }
+        let at = K::catalog_stamp(db);
+        if self.sent_catalog != at {
+            self.sent_catalog = at;
+            out.push(&catalog_topic::<K>(), K::catalog_json(db));
         }
     }
 
-    // Reads and saves, one at a time.
-    loop {
-        if !st.asked {
-            match st.jobs.front() {
-                None => break,
-                Some(Job::Load { id, .. }) => {
-                    K::load(&mut db, *id);
-                    st.asked = true;
-                }
-                Some(Job::Save { call, args }) => {
-                    // Nothing left over from before may pass for this save's answer.
-                    let _ = (K::take_loaded(&mut db), K::take_saved(&mut db));
-                    match save::<K>(st, &mut db, args, &sh) {
-                        Ok(()) => st.asked = true,
-                        Err(e) => {
+    /// Reads and saves, one at a time: the first in the queue goes to the worker, and its
+    /// answer (the record) goes to the page.
+    fn run_jobs(&mut self, db: &mut Db, out: &mut WebOut, sh: &Shared) {
+        loop {
+            if !self.asked {
+                match self.jobs.front() {
+                    None => break,
+                    Some(Job::Load { id, .. }) => db.load::<K>(*id),
+                    Some(Job::Save { call, args }) => {
+                        if let Err(e) = self.save(db, args, sh) {
                             out.reply(*call, Err(e));
-                            st.jobs.pop_front();
+                            self.jobs.pop_front();
                             continue;
                         }
                     }
                 }
+                self.asked = true;
             }
-        }
-        let Some(answer) = K::take_loaded(&mut db) else { break };
-        let saved = K::take_saved(&mut db);
-        // Another record's answer (asked before the page started again): not this read's.
-        if let (Some(Job::Load { id, .. }), Ok(rec)) = (st.jobs.front(), &answer) {
-            if K::id(rec) != *id {
-                continue;
-            }
-        }
-        let record = answer.map(|rec| {
-            let j = record_json::<K>(&rec);
-            st.loaded = Some(rec);
-            st.edit = None;
-            j
-        });
-        st.asked = false;
-        match st.jobs.pop_front() {
-            Some(Job::Save { call, .. }) => out.reply(call, record.map(|r| json!({"saved": saved.unwrap_or(false), "record": r}))),
-            Some(Job::Load { call, id }) => {
-                out.reply(call, record.clone());
-                // The same record asked for again meanwhile: this answer is theirs too.
-                while matches!(st.jobs.front(), Some(Job::Load { id: next, .. }) if *next == id) {
-                    if let Some(Job::Load { call, .. }) = st.jobs.pop_front() {
-                        out.reply(call, record.clone());
-                    }
+            let answers = db.answers::<K>();
+            let Some(answer) = answers.loaded.take() else { break };
+            let saved = answers.saved.take();
+            // Another record's answer (asked before the page started again): not this read's.
+            if let (Some(Job::Load { id, .. }), Ok(rec)) = (self.jobs.front(), &answer) {
+                if K::id(rec) != *id {
+                    continue;
                 }
             }
-            None => {}
-        }
-    }
-    if let (Some(id), false) = (K::next_id(&db), st.next_id.is_empty()) {
-        for call in st.next_id.drain(..) {
-            out.reply(call, Ok(json!(id)));
-        }
-    }
-    if let Some(call) = st.add {
-        if let Some(r) = K::take_added(&mut db) {
-            st.add = None;
-            out.reply(call, r.map(|id| json!(id)));
-        }
-    }
-    if let Some(call) = st.plan {
-        if let Some(r) = K::take_plan(&mut db, &sh) {
-            st.plan = None;
-            out.reply(call, r);
-        }
-    }
-    if let Some(call) = st.delete {
-        if let Some(r) = K::take_deleted(&mut db) {
-            st.delete = None;
-            if r.is_ok() {
-                st.loaded = None;
+            let record = answer.map(|rec| {
+                let json = record_json::<K>(&rec);
+                self.loaded = Some(rec);
+                self.edit = None;
+                json
+            });
+            self.asked = false;
+            match self.jobs.pop_front() {
+                Some(Job::Save { call, .. }) => out.reply(call, record.map(|r| json!({"saved": saved.unwrap_or(false), "record": r}))),
+                Some(Job::Load { call, id }) => {
+                    out.reply(call, record.clone());
+                    // The same record asked for again meanwhile: this answer is theirs too.
+                    while matches!(self.jobs.front(), Some(Job::Load { id: next, .. }) if *next == id) {
+                        if let Some(Job::Load { call, .. }) = self.jobs.pop_front() {
+                            out.reply(call, record.clone());
+                        }
+                    }
+                }
+                None => {}
             }
-            out.reply(call, r.map(|kept| json!({ "kept": kept })));
         }
     }
 
-    // The preview: the page's edited copy, else the record as loaded.
-    if let (true, Some(loaded)) = (st.open, &st.loaded) {
-        let (edit_sig, rec) = match &st.edit {
+    /// Sends the page's edited copy of the loaded record to the worker to save.
+    fn save(&self, db: &mut Db, args: &Value, sh: &Shared) -> Result<(), String> {
+        let loaded = self.loaded.as_ref().ok_or("no record is loaded")?;
+        if args["id"].as_u64() != Some(u64::from(K::id(loaded))) {
+            return Err("that record isn't the one loaded".into());
+        }
+        let after = wire::to_record(&args["record"], K::record(loaded))?;
+        let label = args["label"].as_str().ok_or("a save needs its history label")?.to_string();
+        let with = K::to_save(loaded, &after, args, sh)?;
+        db.save::<K>(loaded.clone(), after, with, label);
+        Ok(())
+    }
+
+    /// The worker's other answers (a next id, an add, a delete plan, a delete), each to the
+    /// call waiting for it.
+    fn pass_answers(&mut self, db: &mut Db, out: &mut WebOut, sh: &Shared) {
+        let answers = db.answers::<K>();
+        if let Some(id) = answers.next_id {
+            for call in self.next_id.drain(..) {
+                out.reply(call, Ok(json!(id)));
+            }
+        }
+        if let Some((call, added)) = waited(&mut self.add, &mut answers.added) {
+            out.reply(call, added.map(|id| json!(id)));
+        }
+        if let Some((call, plan)) = waited(&mut self.plan, &mut answers.delete_plan) {
+            out.reply(call, plan.map(|mut plan| {
+                K::finish_plan(&mut plan, sh);
+                plan_json(&plan)
+            }));
+        }
+        if let Some((call, deleted)) = waited(&mut self.delete, &mut answers.deleted) {
+            if deleted.is_ok() {
+                self.loaded = None;
+            }
+            out.reply(call, deleted.map(|kept| json!({ "kept": kept })));
+        }
+    }
+
+    /// The live model preview: the page's edited copy, else the record as loaded.
+    fn show_preview(&mut self, db: &Db, preview: &mut WebPreview, sh: &Shared) {
+        let (true, Some(loaded)) = (self.open, &self.loaded) else {
+            return self.stop_preview(preview);
+        };
+        let (edit_sig, rec) = match &self.edit {
             Some((sig, rec)) => (*sig, rec),
             None => (u64::from(K::id(loaded)), K::record(loaded)),
         };
         let mut h = DefaultHasher::new();
-        (edit_sig, st.look.to_string(), K::catalog_stamp(&db), sh.tables.map(|t| t.gen)).hash(&mut h);
+        (edit_sig, self.look.to_string(), K::catalog_stamp(db), sh.tables.map(|t| t.gen)).hash(&mut h);
         let sig = h.finish();
-        if let Some(model) = K::preview(&db, rec, &st.look, sig, &sh) {
+        if let Some(model) = K::preview(db, rec, &self.look, sig, sh) {
             preview.model = Some(Model { sig, model });
-            st.previewing = true;
+            self.previewing = true;
         }
-    } else if std::mem::take(&mut st.previewing) {
-        preview.model = None;
     }
 }
 
-fn save<K: Kind>(st: &Port<K>, db: &mut Db, args: &Value, sh: &Shared) -> Result<(), String> {
-    let loaded = st.loaded.as_ref().ok_or("no record is loaded")?;
-    if args["id"].as_u64() != Some(u64::from(K::id(loaded))) {
-        return Err("that record isn't the one loaded".into());
-    }
-    let after = wire::to_record(&args["record"], K::record(loaded))?;
-    let label = args["label"].as_str().ok_or("a save needs its history label")?.to_string();
-    K::save(db, loaded, after, args, label, sh)
+/// The answer a call waits for, once it is in: the call and the answer, each taken.
+fn waited<T>(call: &mut Option<u64>, answer: &mut Option<T>) -> Option<(u64, T)> {
+    let answer = call.and(answer.take())?;
+    Some((call.take()?, answer))
 }
 
+fn catalog_topic<K: Kind>() -> String {
+    format!("{}.catalog", K::NAME)
+}
+
+/// A record as the page reads it: `{id, record, …extra}`.
 fn record_json<K: Kind>(rec: &K::Loaded) -> Value {
-    let mut j = K::extra(rec);
-    if !j.is_object() {
-        j = json!({});
+    let mut json = K::extra(rec);
+    if !json.is_object() {
+        json = json!({});
     }
-    j["id"] = json!(K::id(rec));
-    j["record"] = wire::record(K::record(rec));
-    j
+    json["id"] = json!(K::id(rec));
+    json["record"] = wire::record(K::record(rec));
+    json
 }

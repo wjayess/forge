@@ -52,6 +52,7 @@ function load(id: number) {
     effective: 0,
     starts: id === 448 ? [] : [],
     ends: id === 448 ? [176] : [],
+    objective_of: id === 448 ? [[176, "Wanted: Hogger", "Kill"]] : [],
     record: {
       parts: [
         { table: "creature_template", rows: [r] },
@@ -117,7 +118,7 @@ export function creatureCall(fn: string, args: any): { value: unknown } | null {
       return { value: id };
     }
     case "creature.plan_delete":
-      return { value: { entry: args.id, name: str(creatures.get(args.id) ?? [], "name"), blockers: args.id === 448 ? ["1 spawn: delete it first"] : [], just_blockers: [], always: ["its creature_template row"], notes: [], lists: [] } };
+      return { value: { entry: args.id, name: str(creatures.get(args.id) ?? [], "name"), spawns: args.id === 448 ? 1 : 0, blockers: [], fixable: args.id === 448 ? ["Kill objective for Quest The Collector (123): it's the quest's only objective, so the quest is deleted too."] : [], always: args.id === 448 ? ["its 1 spawn in the world, with their own rows (2 rows in all)", "its template rows (1 row)"] : ["its template rows (1 row)"], notes: [], lists: [], quests: args.id === 448 ? [{ entry: 123, name: "The Collector", always: ["its template rows (1 row)", "NPC Marshal Dughan (240) no longer starts this quest"], fixable: ["Quest The Collector II (124), Previous quest: this link will be cleared."], notes: [] }] : [] } };
     case "list.load":
       if (LOOT_TABLE[args.kind]) {
         const table = LOOT_TABLE[args.kind];

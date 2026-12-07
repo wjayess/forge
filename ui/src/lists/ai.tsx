@@ -8,11 +8,11 @@
 //   <AiEventsBox h={host} ai={ai_name} useEventAi={…} spells={lookup} />
 
 import { ReactNode } from "react";
-import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setText, text, trim } from "../data/record";
+import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setPair, setText, text, trim } from "../data/record";
 import { Copy } from "../kit/basics";
 import { Check, Choice, IdBox, Lookup, NumberBox, Tags, TextBox } from "../kit/boxes";
-import { Col, ListBox } from "../kit/layout";
-import { editTop, Host, kindBlockers, ListWaiting, useTopList } from "./loot";
+import { Col, ListBox } from "../kit/listbox";
+import { editTop, Host, kindBlockers, ListWaiting, useTopList } from "./attached";
 
 const KIND = "ai_events";
 const TABLE = "creature_ai_events";
@@ -106,12 +106,6 @@ kindBlockers.set(KIND, (d: RecordData) => {
   for (const r of rows(d, TABLE)) {
     const id = int(r, "id");
     if ([1, 2, 3].every((k) => int(r, `action${k}_script`) === 0)) return `AI event ${id} does nothing: give it a script (Behaviour › AI events)`;
-    const type = typeOf(r);
-    if (!type) continue;
-    if (type.params[0]?.[2] === "pct" && int(r, p(1)) < int(r, p(2))) return `AI event ${id}: its "at most" is below its "at least"`;
-    const pairs = [type.first, type.repeat].filter((x): x is number => x !== undefined);
-    if (type.id === 9) pairs.push(1);
-    for (const a of pairs) if (int(r, p(a)) > int(r, p(a + 1))) return `AI event ${id}: a range's first number is above its second`;
   }
   return null;
 });
@@ -133,9 +127,17 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
   /** A least–most pair of milliseconds, shown in seconds. */
   const pair = (r: Row, i: number, at: number) => {
     const [lo, hi] = [int(r, p(at)), int(r, p(at + 1))];
-    const bad = lo > hi;
+    // When a box is left, the other follows so the least is never above the most.
     const box = (n: number, v: number) => (
-      <NumberBox decimal width={60} bad={bad} value={Number(trim(v / 1000))} min={0} max={2147483} onChange={(x) => set(i, p(n), Math.round(x * 1000))} />
+      <NumberBox
+        decimal
+        width={60}
+        value={Number(trim(v / 1000))}
+        min={0}
+        max={2147483}
+        onChange={(x) => set(i, p(n), Math.round(x * 1000))}
+        onDone={(x) => edit((l) => setPair(l[i], p(n), Math.round(x * 1000), p(at), p(at + 1)))}
+      />
     );
     return (
       <>
@@ -145,7 +147,13 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
   };
   const value = (r: Row, i: number, n: number, kind: P): ReactNode => {
     const v = int(r, p(n));
-    if (kind === "pct") return <><NumberBox width={50} value={v} min={0} max={100} onChange={(x) => set(i, p(n), x)} />%</>;
+    // "At most" (1) and "at least" (2): when a box is left, the other follows.
+    if (kind === "pct")
+      return (
+        <>
+          <NumberBox width={50} value={v} min={0} max={100} onChange={(x) => set(i, p(n), x)} onDone={(x) => edit((l) => setPair(l[i], p(n), x, p(2), p(1)))} />%
+        </>
+      );
     if (kind === "spell") return <IdBox value={v} lookup={props.spells} onChange={(x) => set(i, p(n), x)} />;
     if (kind === "yesno") return <Check value={v !== 0} onChange={(x) => set(i, p(n), x ? 1 : 0)} />;
     if (kind === "who") {

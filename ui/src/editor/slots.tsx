@@ -6,8 +6,8 @@
 // own (`markSlot`: a quest's "Use object" with nothing picked yet); they move with the slot.
 
 import type { ReactNode } from "react";
-import { int, Row, setInt, sameRow } from "../data/record";
-import { Col, ListBox } from "../kit/layout";
+import { Row, sameRow } from "../data/record";
+import { Col, ListBox } from "../kit/listbox";
 import type { RowCtx } from "./spec";
 
 export type Slots = {
@@ -94,5 +94,3 @@ export function markSlot(s: Slots, c: RowCtx<any>, k: number, mark: string, on: 
 }
 
 /** A slot column's whole number. */
-export const slotInt = (r: Row, pre: string, k: number) => int(r, pre + k);
-export const setSlotInt = (r: Row, pre: string, k: number, v: number) => setInt(r, pre + k, v);

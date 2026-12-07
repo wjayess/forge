@@ -1,5 +1,6 @@
-// World › Find spawn… (Ctrl/⌘+F): this map's spawns by name, entry or guid, nearest first. A pick
-// selects it, flies to it and closes the window.
+// World › Find spawn… (Ctrl/⌘+F): every map's spawns by name, entry or guid; this map's first,
+// nearest first, then the other maps by name. A pick closes the window, flies to it (another
+// map behind the loading screen) and selects it.
 
 import { useEffect, useState } from "react";
 import { call } from "../bridge";
@@ -8,8 +9,15 @@ import { SearchBox } from "../kit/boxes";
 import { notify } from "../kit/toasts";
 import { defineWindow, Window } from "../kit/windows";
 
-/** A hit: its place in forge's list, "NPC" or "GO", name, entry, guid, yards away. */
-type Hit = [number, string, string, number, number, number];
+/** A hit: "NPC" or "GO", name, entry, guid, map name, yards away (null on another map), map, x, y,
+ *  z, zone ("" when unknown). */
+type Hit = [string, string, number, number, string, number | null, number, number, number, number, string];
+
+/** "Kalimdor · Winterspring", and how far when it is on this map. */
+function where(h: Hit): string {
+  const place = h[10] && h[10] !== h[4] ? `${h[4]} · ${h[10]}` : h[4];
+  return h[5] === null ? place : `${place} · ${h[5]} yd`;
+}
 type Found = { count: number; hits: Hit[] };
 
 function FindWindow({ close }: { close: () => void }) {
@@ -30,8 +38,8 @@ function FindWindow({ close }: { close: () => void }) {
       clearTimeout(t);
     };
   }, [asked]);
-  const pick = ([i, , , , guid]: Hit) =>
-    call("find.pick", { i, guid }).then(close, (e) => {
+  const pick = ([kind, , entry, guid, , , map, x, y, z]: Hit) =>
+    call("find.pick", { kind, entry, guid, map, x, y, z }).then(close, (e) => {
       notify((e as Error).message);
       setFound(null);
     });
@@ -41,19 +49,19 @@ function FindWindow({ close }: { close: () => void }) {
       <SearchBox autoFocus value={q} onChange={setQ} />
       <span className="weak">
         {!asked
-          ? "Searches this map's spawns by name, entry or guid."
+          ? "Searches every map's spawns by name, entry or guid."
           : !shown
             ? "Searching…"
             : shown.count > shown.hits.length
-              ? `${shown.count.toLocaleString()} matches, the nearest ${shown.hits.length}`
+              ? `${shown.count.toLocaleString()} matches, the first ${shown.hits.length}`
               : shown.count === 1
                 ? "1 match"
                 : `${shown.count} matches`}
       </span>
-      <div className="scroll">
+      <div className="scroll" data-keylist="">
         {shown?.hits.map((h) => (
-          <div key={`${h[1]}${h[4]}`} className="menu-item" onClick={() => void pick(h)}>
-            <Cut>{`${h[1]} ${h[2]} · ${h[3]} · ${h[5]} yd`}</Cut>
+          <div key={`${h[0]}${h[3]}`} className="menu-item" onClick={() => void pick(h)}>
+            <Cut>{`${h[0]} ${h[1]} · ${h[2]} · ${where(h)}`}</Cut>
           </div>
         ))}
       </div>

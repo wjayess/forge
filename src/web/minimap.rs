@@ -30,9 +30,9 @@ use serde_json::{json, Value};
 use benilla_assets::{AssetSet, LockRecover, MapCatalogRes, WorldAssets};
 use benilla_formats::{load_minimap_translate, MinimapTranslate};
 
-use crate::camera::UiCapture;
+use crate::world::camera::UiCapture;
 use crate::db::Db;
-use crate::nav::{MapList, NavReadout, Teleport, TeleportView};
+use crate::world::nav::{MapList, NavReadout, Teleport, TeleportView};
 
 use super::tex::{self, Archives};
 use super::{Served, Topics, WebMsgs, WebOut};
@@ -200,7 +200,10 @@ fn map_tiles(translate: &MinimapTranslate, dir: &str) -> Vec<Tile> {
 /// the map the camera is on stitched before the minimap is opened on it.
 fn prepare(
     mut st: ResMut<WebMinimap>,
-    (translate, catalog, maps, nav): (Option<Res<Translate>>, Option<Res<MapCatalogRes>>, Res<MapList>, Res<NavReadout>),
+    translate: Option<Res<Translate>>,
+    catalog: Option<Res<MapCatalogRes>>,
+    maps: Res<MapList>,
+    nav: Res<NavReadout>,
     served: Res<Served>,
 ) {
     if st.tiles.is_none() {

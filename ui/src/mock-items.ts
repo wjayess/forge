@@ -31,7 +31,7 @@ function item(entry: number, name: string, set: Record<string, number>): WRow {
 
 const items = new Map<number, WRow>([
   [2209, item(2209, "Kris", { class: 2, subclass: 15, display_id: 6448, quality: 2, inventory_type: 13, item_level: 23, required_level: 18, delay: 1800, dmg_min1: 13, dmg_max1: 25, sell_price: 1024, buy_price: 5120, disenchant_id: 6, material: 1, sheath: 3, max_durability: 55 })],
-  [5523, item(5523, "Small Barnacled Clam", { class: 15, display_id: 7177, quality: 1, flags: 4, max_money_loot: 0, stackable: 1 })],
+  [5523, item(5523, "Small Barnacled Clam", { class: 15, display_id: 7177, quality: 1, flags: 4, max_money_loot: 0, stackable: 1, page_text: 15 })],
 ]);
 const added: number[] = [];
 export function addItem(name: string): number {
@@ -92,7 +92,7 @@ export function itemCall(fn: string, args: any): { value: unknown } | null {
           patch: 10,
           effective: 0,
           sources: { creatures: [[448, "Hogger", "drop"]], objects: [], containers: [], shared_lists: [24000], vendors: [], quests: [[176, "Wanted: \"Hogger\"", "reward"]], more: [] },
-          pages: [],
+          objective_of: [],
           record: {
             parts: [{ table: "item_template", rows: [r] }, { table: "locales_item", rows: [] }],
             defaults: [["item_template", item(0, "", {})], ["locales_item", [["entry", { u: 0 }], ...[1, 2, 3].flatMap((n) => [[`name_loc${n}`, { s: "" }], [`description_loc${n}`, { s: "" }]])]]],
@@ -141,8 +141,20 @@ export function itemCall(fn: string, args: any): { value: unknown } | null {
           users: [["object", 2843, "Battered Chest"]],
         },
       };
+    case "pages.load": {
+      const page = (id: number, text: string) => ({ id, text, locales: ["", "", "", "", "", "", "", ""] });
+      return {
+        value: {
+          missing: false,
+          pages: args.id ? [page(args.id, "Dear $N,$B$BThe gnolls grow bolder by the day."), page(args.id + 1, "Come quickly.$B$B- Marshal")] : [],
+          users: [["object", 2843, "Battered Chest"]],
+        },
+      };
+    }
+    case "pages.index":
+      return { value: [[15, "Dear $N, The gnolls grow bolder by the day.", 2], [40, "The History of Lordaeron", 6]] };
     case "item.plan_delete":
-      return { value: { entry: args.id, name: "Kris", blockers: ["Hogger's loot (448) drops it"], just_blockers: [], always: ["its item_template row"], notes: [], lists: [] } };
+      return { value: { entry: args.id, name: "Kris", spawns: 0, blockers: [], fixable: [], always: ["its template rows (1 row)"], notes: [], lists: [], quests: [] } };
   }
   return null;
 }

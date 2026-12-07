@@ -9,11 +9,11 @@
 // A slot is in use when it has a spell or a chance (empty slots are all zeros). - moves the
 // later slots up; the row goes with its last spell.
 
-import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setText, text } from "../data/record";
+import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setPair, setText, text } from "../data/record";
 import { Help } from "../kit/basics";
 import { Choice, IdBox, Lookup, NumberBox, Tags, TextBox } from "../kit/boxes";
-import { Col, ListBox } from "../kit/layout";
-import { editTop, Host, kindBlockers, ListWaiting, SourceHeader, update, useTopList } from "./loot";
+import { Col, ListBox } from "../kit/listbox";
+import { editTop, Host, kindBlockers, ListWaiting, SourceHeader, update, useTopList } from "./attached";
 
 const KIND = "spells";
 const TABLE = "creature_spells";
@@ -91,11 +91,8 @@ const TIMES: [string, string, string, string][] = [
 
 kindBlockers.set(KIND, (d: RecordData) => {
   const r = rows(d, TABLE)[0];
-  for (const [n, k] of usedSlots(r).entries()) {
+  for (const k of usedSlots(r)) {
     if (int(r, col("spellId", k)) === 0) return "Pick the spell in the empty row (Combat › Spell list)";
-    for (const [, min, max, what] of TIMES) {
-      if (int(r, col(min, k)) > int(r, col(max, k))) return `Spell list, spell ${n + 1}: its ${what} time's least is more than its most`;
-    }
   }
   return null;
 });
@@ -166,13 +163,14 @@ export function SpellListBox(p: { h: Host; row: Row; setColumn(id: number): void
       </span>,
       <span className="lb-sub" key="timing">
         {TIMES.map(([label, min, max]) => {
-          const bad = v(min) > v(max);
+          // When a box is left, the other follows so the least is never above the most.
+          const done = (c: string, x: number) => edit((l) => setPair(l[0], col(c, k), x, col(min, k), col(max, k)));
           return (
             <span className="row nowrap" key={min}>
-              <span className={bad ? "red" : undefined}>{label}</span>
-              <NumberBox width={55} bad={bad} value={v(min)} min={0} max={65535} onChange={(x) => set(k, min, x)} />
+              <span>{label}</span>
+              <NumberBox width={55} value={v(min)} min={0} max={65535} onChange={(x) => set(k, min, x)} onDone={(x) => done(min, x)} />
               –
-              <NumberBox width={55} bad={bad} value={v(max)} min={0} max={65535} onChange={(x) => set(k, max, x)} />s
+              <NumberBox width={55} value={v(max)} min={0} max={65535} onChange={(x) => set(k, max, x)} onDone={(x) => done(max, x)} />s
             </span>
           );
         })}

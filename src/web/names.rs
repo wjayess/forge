@@ -1,13 +1,14 @@
 //! Names every web editor looks ids up in, as topics the page follows:
 //!
 //! - `names.dbc`: the client's tables (spells, factions, skills, zones, item sets, quest
-//!   categories and types, emotes), sent once;
+//!   categories and types, emotes), sent again when the faction names are read again;
 //! - `names.quests`, `names.creatures`: every quest's title, every creature's name (the worker's
 //!   catalogs, asked for when first watched, sent again when they change);
-//! - `lock.catalog`: the lock types and what opens each lock ([`crate::lock_edit`]), following
-//!   the sandbox's `Lock.dbc`;
-//! - `names.factions`: every faction template `[id, name, reaction, colour]`, the reaction as
-//!   the world colours a creature of it ([`crate::reaction::faction_tint`]);
+//! - `lock.catalog`: the lock types and what opens each lock ([`crate::records::locks`]), following
+//!   the game's `Lock.dbc`;
+//! - `names.factions`: every faction template `[id, name, reaction, colour, faction]`, the
+//!   reaction as the world colours a creature of it ([`crate::world::reaction::faction_tint`]),
+//!   and the faction it is a template of (its ✏ opens that faction);
 //! - `names.items`: every item's name (the item catalog, asked for when first watched).
 //!
 //! And the lock box's call: `lock.load {id}` → `{row, missing, users, blank}`: the lock's row of
@@ -17,17 +18,30 @@
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::catalog::{Catalogs, Lookup};
-use crate::db::Db;
-use crate::history::Row;
+use crate::client::catalog::{Catalogs, Lookup};
+use crate::db::{Creature, Db, Item, Quest};
+use crate::changes::history::Row;
 
+use super::editor::stamp;
 use super::{wire, WebMsgs, WebOut};
 
-/// A topic's state: watched, and the stamp last sent.
+/// A topic's state: watched, and the stamp of what was last sent.
 #[derive(Default)]
 struct Topic {
     open: bool,
     sent: Option<(usize, usize)>,
+}
+
+impl Topic {
+    /// Whether to send it now: it is watched and `stamp` isn't what was last sent (which it
+    /// is from here on).
+    fn due(&mut self, stamp: (usize, usize)) -> bool {
+        let due = self.open && self.sent != Some(stamp);
+        if due {
+            self.sent = Some(stamp);
+        }
+        due
+    }
 }
 
 #[derive(Resource, Default)]
@@ -46,13 +60,9 @@ fn pairs(l: &Lookup) -> Value {
     Value::Array(l.all().iter().map(|(id, n)| json!([id, n])).collect())
 }
 
-fn ptr<T>(a: &std::sync::Arc<T>) -> usize {
-    std::sync::Arc::as_ptr(a) as *const u8 as usize
-}
-
 /// A lock row with every field 0: ✚ New lock starts from it.
 fn blank_lock() -> Row {
-    crate::display_dbc::LOCK
+    crate::client::schemas::LOCK
         .fields
         .iter()
         .map(|(n, _)| (n.to_string(), mysql::Value::UInt(0)))
@@ -63,7 +73,7 @@ pub fn drive(
     mut st: ResMut<WebNames>,
     mut db: ResMut<Db>,
     cat: Res<Catalogs>,
-    reactions: Option<Res<crate::reaction::Factions>>,
+    reactions: Option<Res<crate::world::reaction::Factions>>,
     msgs: Res<WebMsgs>,
     mut out: ResMut<WebOut>,
 ) {
@@ -71,6 +81,7 @@ pub fn drive(
     if msgs.ready() {
         *st = WebNames::default();
     }
+    let (quests, creatures, items) = (db.catalog::<Quest>(), db.catalog::<Creature>(), db.catalog::<Item>());
     for m in &msgs.0 {
         let watch = match m["t"].as_str() {
             Some("sub") => true,
@@ -90,9 +101,9 @@ pub fn drive(
         t.sent = None;
         if watch {
             match m["topic"].as_str() {
-                Some("names.quests") if db.quests.is_empty() => db.load_quest_catalog(),
-                Some("names.creatures") if db.creatures.is_empty() => db.load_creature_catalog(),
-                Some("lock.catalog" | "names.items") if db.item_list.is_empty() => db.load_item_catalog(),
+                Some("names.quests") if quests.is_empty() => db.ask_catalog::<Quest>(),
+                Some("names.creatures") if creatures.is_empty() => db.ask_catalog::<Creature>(),
+                Some("lock.catalog" | "names.items") if items.items.is_empty() => db.ask_catalog::<Item>(),
                 _ => {}
             }
         }
@@ -101,8 +112,9 @@ pub fn drive(
         st.lock_loads.push((c.id, c.args["id"].as_u64().unwrap_or(0) as u32));
     }
 
-    if st.dbc.open && st.dbc.sent.is_none() {
-        st.dbc.sent = Some((0, 0));
+    // The faction names follow the faction tables ([`crate::world::reaction::follow_factions`]
+    // reads them again): sent again whenever the names change.
+    if st.dbc.due((cat.last_changed().get() as usize, 0)) {
         out.push(
             "names.dbc",
             json!({
@@ -117,35 +129,29 @@ pub fn drive(
             }),
         );
     }
-    let stamp = (ptr(&db.quests), 0);
-    if st.quests.open && st.quests.sent != Some(stamp) && !db.quests.is_empty() {
-        st.quests.sent = Some(stamp);
-        let all: Vec<Value> = db.quests.iter().map(|q| json!([q.entry, q.title])).collect();
+    if !quests.is_empty() && st.quests.due((stamp(&quests), 0)) {
+        let all: Vec<Value> = quests.iter().map(|q| json!([q.entry, q.title])).collect();
         out.push("names.quests", Value::Array(all));
     }
-    let stamp = (ptr(&db.creatures), 0);
-    if st.creatures.open && st.creatures.sent != Some(stamp) && !db.creatures.is_empty() {
-        st.creatures.sent = Some(stamp);
-        let all: Vec<Value> = db.creatures.iter().map(|c| json!([c.entry, c.name])).collect();
+    if !creatures.is_empty() && st.creatures.due((stamp(&creatures), 0)) {
+        let all: Vec<Value> = creatures.iter().map(|c| json!([c.entry, c.name])).collect();
         out.push("names.creatures", Value::Array(all));
     }
-    let stamp = (ptr(&db.item_list), 0);
-    if st.items.open && st.items.sent != Some(stamp) && !db.item_list.is_empty() {
-        st.items.sent = Some(stamp);
-        let all: Vec<Value> = db.item_list.iter().map(|i| json!([i.entry, i.name])).collect();
+    if !items.items.is_empty() && st.items.due((stamp(&items), 0)) {
+        let all: Vec<Value> = items.items.iter().map(|i| json!([i.entry, i.name])).collect();
         out.push("names.items", Value::Array(all));
     }
-    // The reactions need FactionTemplate.dbc read (it comes after startup).
-    let stamp = (reactions.is_some() as usize, 0);
-    if st.factions.open && st.factions.sent != Some(stamp) {
-        st.factions.sent = Some(stamp);
+    // The reactions need FactionTemplate.dbc read (it comes after startup, and again after the
+    // faction tables change).
+    let read = reactions.as_ref().map_or(0, |r| r.last_changed().get() as usize + 1);
+    if st.factions.due((read, cat.last_changed().get() as usize)) {
         let all: Vec<Value> = cat
             .faction_templates
             .all()
             .iter()
             .map(|(id, n)| {
-                use crate::reaction::Tint;
-                let t = crate::reaction::faction_tint(*id, reactions.as_deref());
+                use crate::world::reaction::Tint;
+                let t = crate::world::reaction::faction_tint(*id, reactions.as_deref());
                 let word = match t {
                     Tint::Hostile => "Hostile",
                     Tint::Unfriendly => "Unfriendly",
@@ -155,16 +161,15 @@ pub fn drive(
                 // The palette's bytes are authored raw (`reaction::Tint::color`).
                 let c = t.color().to_linear();
                 let hex = format!("#{:02x}{:02x}{:02x}", (c.red * 255.0) as u8, (c.green * 255.0) as u8, (c.blue * 255.0) as u8);
-                json!([id, n, word, hex])
+                let faction = reactions.as_ref().and_then(|r| r.0.template(*id)).map_or(0, |t| t.faction);
+                json!([id, n, word, hex, faction])
             })
             .collect();
         out.push("names.factions", Value::Array(all));
     }
     // What opens each lock names its keys: it follows the item names too.
-    let stamp = (db.lock_gen as usize, ptr(&db.item_list));
-    if st.locks.open && st.locks.sent != Some(stamp) && db.lock_table.is_some() {
-        st.locks.sent = Some(stamp);
-        let items = Lookup::new(db.item_list.iter().map(|i| (i.entry, i.name.clone())).collect());
+    if db.lock_table.is_some() && st.locks.due((db.lock_gen as usize, stamp(&items))) {
+        let items = Lookup::new(items.items.iter().map(|i| (i.entry, i.name.clone())).collect());
         let mut ids: Vec<u32> = cat.locks.keys().copied().collect();
         ids.sort_unstable();
         let locks: Vec<Value> =
@@ -207,12 +212,12 @@ pub fn drive(
 }
 
 /// The page's lock save (`args.lock`: `{row, copy, column}`) for the record's `table` row `at`.
-pub fn lock_save(args: &Value, table: &'static str, at: usize) -> Result<Option<crate::lock_edit::LockSave>, String> {
+pub fn lock_save(args: &Value, table: &'static str, at: usize) -> Result<Option<crate::records::locks::LockSave>, String> {
     let l = &args["lock"];
     if l.is_null() {
         return Ok(None);
     }
-    Ok(Some(crate::lock_edit::LockSave {
+    Ok(Some(crate::records::locks::LockSave {
         row: wire::to_row(&l["row"])?,
         copy: l["copy"].as_bool().unwrap_or(false),
         table,

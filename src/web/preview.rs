@@ -1,6 +1,6 @@
-//! The page's `<ModelView>`: the live model preview ([`crate::models::ModelPreview`]) shown
+//! The page's `<ModelView>`: the live model preview ([`crate::world::models::ModelPreview`]) shown
 //! *inside* the page, as any picture there is, so it scrolls, clips and sits under prompts
-//! and dropdowns with the rest of the editor (Jacob's choice; it used to be a see-through
+//! and dropdowns with the rest of the editor (choice; it used to be a see-through
 //! hole in the page with forge's picture under it, which had to chase the page's scrolling).
 //!
 //! forge still draws the model (the same engine pieces as the world's spawns), into an image
@@ -22,7 +22,7 @@ use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use serde_json::{json, Value};
 use wry::http::Response;
 
-use crate::models::{ModelPreview, PreviewStatus, PreviewWant};
+use crate::world::models::{ModelPreview, PreviewStatus, PreviewWant};
 
 use super::{WebMsgs, WebOut};
 
@@ -62,10 +62,10 @@ struct Frame {
 
 impl Frames {
     /// Take a picture as the GPU gave it: a square of RGBA pixels whose rows need no padding
-    /// (its side is a multiple of 64, [`crate::models`]' preview's step).
+    /// (its side is a multiple of 64, [`crate::world::models`]' preview's step).
     fn put(&self, rgba: &[u8]) {
         let side = ((rgba.len() / 4) as f64).sqrt().round() as usize;
-        if side == 0 || side * side * 4 != rgba.len() || side % 64 != 0 {
+        if side == 0 || side * side * 4 != rgba.len() || !side.is_multiple_of(64) {
             return;
         }
         let mut f = self.newest.lock().unwrap_or_else(|e| e.into_inner());
@@ -242,7 +242,7 @@ mod tests {
         // The page has it now: nothing until the next one.
         assert_eq!(respond(&frames, &format!("after={seq}")).status(), 204);
         // A picture that isn't a square of whole rows is left out.
-        frames.put(&vec![7u8; 100]);
+        frames.put(&[7u8; 100]);
         assert_eq!(respond(&frames, &format!("after={seq}")).status(), 204);
         frames.clear();
         assert_eq!(respond(&frames, "after=0").status(), 204);

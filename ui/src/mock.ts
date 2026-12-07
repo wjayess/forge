@@ -6,6 +6,7 @@
 import type { Msg } from "./bridge";
 import { CREATURE_TOPICS, creatureCall } from "./mock-creatures";
 import { addQuest, deleteQuest, QUEST_TOPICS, questCall, undoQuestAdd } from "./mock-quests";
+import { FACTION_TOPICS, factionCall } from "./mock-factions";
 import { GO_TOPICS, goCall } from "./mock-gameobjects";
 import { addItem, ITEM_TOPICS, itemCall, undoAdd } from "./mock-items";
 import { SHELL_TOPICS, shellCall } from "./mock-shell";
@@ -111,7 +112,7 @@ function record(id: number) {
 }
 
 let history = 0;
-const app = () => ({ connected: true, sandbox: true, history, selection: { kind: "creature", entry: 448, guid: 80000, name: "Hogger", display: 11 } });
+const app = () => ({ connected: true, history, selection: { kind: "creature", entry: 448, guid: 80000, name: "Hogger", display: 11, faction: 14 } });
 
 export function mock(m: Msg, receive: (m: Msg) => void) {
   const later = (r: Msg, ms = 120) => setTimeout(() => receive(r), ms);
@@ -125,6 +126,7 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
   else if (m.t === "sub" && typeof m.topic === "string" && CREATURE_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: CREATURE_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && GO_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: GO_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && ITEM_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: ITEM_TOPICS[m.topic]() }, 200);
+  if (m.t === "sub" && typeof m.topic === "string" && FACTION_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: FACTION_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && SHELL_TOPICS[m.topic]) push(m.topic, structuredClone(SHELL_TOPICS[m.topic]()));
   if (m.t !== "call") return;
   const args = m.args as any;
@@ -176,6 +178,11 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
         push("quest.catalog", QUEST_TOPICS["quest.catalog"]());
         return void reply(value);
       }
+      // Other deletes: nothing kept (the stand-in doesn't take the record away).
+      case "creature.delete":
+      case "gameobject.delete":
+      case "item.delete":
+        return void reply({ kept: [] });
       case "edit.undo": {
         const topic = undoQuestAdd() ? "quest.catalog" : undoAdd() ? "item.catalog" : null;
         if (!topic) return void reply(null);
@@ -190,6 +197,11 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
           creatureCall(m.fn as string, args) ??
           goCall(m.fn as string, args) ??
           itemCall(m.fn as string, args) ??
+          factionCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("faction.catalog", FACTION_TOPICS["faction.catalog"]());
+          }) ??
           shellCall(m.fn as string, args, (topic) => push(topic, structuredClone(SHELL_TOPICS[topic]())));
         if (it) return void reply(it.value);
         console.info("forge (mock):", m.fn, args);

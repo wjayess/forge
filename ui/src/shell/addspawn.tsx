@@ -3,9 +3,9 @@
 // again. The last few picked are kept for this session.
 
 import { useMemo, useState } from "react";
-import { AppState, call, NEEDS_SANDBOX, useTopic } from "../bridge";
+import { AppState, call, NEEDS_DATABASE, useTopic } from "../bridge";
 import { Cut } from "../kit/basics";
-import { ListItem, RecordList } from "../kit/layout";
+import { ListItem, RecordList } from "../kit/recordlist";
 import { notify } from "../kit/toasts";
 import { defineWindow, Window } from "../kit/windows";
 
@@ -45,7 +45,7 @@ function AddSpawnWindow({ close }: { close: () => void }) {
           </button>
         ))}
       </div>
-      {app && !app.sandbox && <span className="amber">{NEEDS_SANDBOX}</span>}
+      {app && !app.connected && <span className="amber">{NEEDS_DATABASE}</span>}
       <RecordList
         key={tab}
         items={items}

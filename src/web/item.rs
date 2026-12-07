@@ -3,29 +3,26 @@
 //!
 //! - `item.damage {class, subclass, quality, inventory_type, item_level, delay, ranges}` →
 //!   its damage per second, Blizzard's usual for a weapon like it, and Suggest's range
-//!   ([`crate::weapon_damage`]);
+//!   ([`crate::records::items::weapon_damage`]);
 //! - `sound.item {class, subclass, material, play}` → `{when}` or null: the sound its material
 //!   makes equipped, played when `play`.
 //!
 //! The catalog carries every item (for the list and the names), the item looks, and what
-//! `item_template`'s numbers mean ([`crate::item_types`]), so the page has one source for them.
-
-use std::sync::Arc;
+//! `item_template`'s numbers mean ([`crate::records::items::types`]), so the page has one source for them.
 
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::db::Db;
-use crate::item_types as it;
-use crate::items::{ItemRecord, NewItem, LIKE_COLUMNS, TEMPLATE};
-use crate::lists::Owner;
-use crate::lists;
-use crate::record::{self, Record};
+use crate::records::delete::DeletePlan;
+use crate::db::{Attachments, Db, Item};
+use crate::records::items::types as it;
+use crate::records::items::{ItemRecord, NewItem, LIKE_COLUMNS, TEMPLATE};
+use crate::records::lists::Owner;
+use crate::records::lists;
+use crate::records::record::{self, Record};
 
-use super::editor::{plan_json, Kind, Shared};
-use super::{lists::to_saves, names::lock_save, WebMsgs, WebOut};
-
-pub struct Item;
+use super::editor::{Kind, Shared};
+use super::{lists::to_saves, names::lock_save, pages::pages_save, WebMsgs, WebOut};
 
 /// The lists an item's editor edits in place, and the column naming each.
 const COLUMNS: &[(&str, &str)] = &[("item_loot", lists::BY_ENTRY), ("disenchant", "disenchant_id")];
@@ -62,7 +59,7 @@ fn types() -> Value {
     })
 }
 
-fn sources_json(s: &crate::items::Sources) -> Value {
+fn sources_json(s: &crate::records::items::Sources) -> Value {
     json!({
         "creatures": s.creatures.iter().map(|(e, n, how)| json!([e, n, how])).collect::<Vec<_>>(),
         "objects": s.objects.iter().map(|(e, n)| json!([e, n])).collect::<Vec<_>>(),
@@ -75,85 +72,44 @@ fn sources_json(s: &crate::items::Sources) -> Value {
 }
 
 impl Kind for Item {
-    const KEY: &'static str = "item";
     const ALSO: &'static [&'static str] = &["damage"];
-    type Loaded = ItemRecord;
-
-    fn id(loaded: &ItemRecord) -> u32 {
-        loaded.entry
-    }
-
-    fn record(loaded: &ItemRecord) -> &Record {
-        &loaded.record
-    }
 
     fn extra(rec: &ItemRecord) -> Value {
         json!({
             "patch": rec.patch,
             "effective": rec.effective(),
             "sources": sources_json(&rec.sources),
-            "pages": rec.pages,
+            "objective_of": rec.objective_of,
         })
     }
 
-    fn ask_catalog(db: &mut Db) {
-        db.load_item_catalog();
-    }
-
-    fn refresh_catalog(db: &mut Db) {
-        db.reload_item_catalog();
-    }
-
-    fn catalog_stamp(db: &Db) -> usize {
-        (Arc::as_ptr(&db.item_list) as usize) ^ (Arc::as_ptr(&db.item_displays) as usize).rotate_left(17)
-    }
-
-    fn catalog(db: &Db) -> Value {
-        let items: Vec<Value> = db
-            .item_list
+    /// `items`: `[entry, name, quality, class, subclass, slot, display, categories]` per
+    /// item; `displays`: `[id, icon]` per look; `types`: what the numbers mean.
+    fn catalog_json(db: &Db) -> Value {
+        let catalog = db.catalog::<Item>();
+        let items: Vec<Value> = catalog
+            .items
             .iter()
             .map(|i| json!([i.entry, i.name, i.quality, i.class, i.subclass, i.slot, i.display, i.categories]))
             .collect();
-        let displays: Vec<Value> = db.item_displays.iter().map(|(id, icon)| json!([id, icon])).collect();
+        let displays: Vec<Value> = catalog.icons.iter().map(|(id, icon)| json!([id, icon])).collect();
         json!({ "items": items, "displays": displays, "types": types() })
-    }
-
-    fn load(db: &mut Db, id: u32) {
-        db.load_item(id);
-    }
-
-    fn take_loaded(db: &mut Db) -> Option<Result<Box<ItemRecord>, String>> {
-        db.item.take()
     }
 
     /// `row`: the `item_template` row edited (its patch); `lists`: its contents and disenchant
     /// table as edited ([`super::lists`]); `lock`: its lock as edited.
-    fn save(db: &mut Db, before: &ItemRecord, after: Record, args: &Value, label: String, sh: &Shared) -> Result<(), String> {
+    fn to_save(before: &ItemRecord, after: &Record, args: &Value, sh: &Shared) -> Result<Attachments, String> {
         let row = args["row"].as_u64().unwrap_or(0) as usize;
         if row >= after.rows(TEMPLATE).len() {
             return Err("the patch row edited is gone".into());
         }
         let lists = to_saves(sh.lists, args, Owner::Item, before.entry, row, COLUMNS)?;
-        let lock = lock_save(args, TEMPLATE, row)?;
-        db.save_item(before.clone(), after, lists, lock, label);
-        Ok(())
-    }
-
-    fn take_saved(db: &mut Db) -> Option<bool> {
-        db.item_saved.take()
-    }
-
-    fn ask_next_id(db: &mut Db) {
-        db.ask_next_item();
-    }
-
-    fn next_id(db: &Db) -> Option<u32> {
-        db.next_item
+        Ok(Attachments { lists, lock: lock_save(args, TEMPLATE, row)?, pages: pages_save(args, TEMPLATE, row)? })
     }
 
     /// The wizard's values; `like`: the open item's entry, whose look and how it's held (never
     /// its stats) the new one takes ([`LIKE_COLUMNS`]).
-    fn add(db: &mut Db, args: &Value, open: Option<&ItemRecord>) -> Result<(), String> {
+    fn to_new(args: &Value, open: Option<&ItemRecord>) -> Result<NewItem, String> {
         let n = |k: &str| args[k].as_i64().unwrap_or(0);
         let name = args["name"].as_str().unwrap_or("").trim().to_string();
         if name.is_empty() {
@@ -172,7 +128,7 @@ impl Kind for Item {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        db.add_item(NewItem {
+        Ok(NewItem {
             entry: 0,
             name,
             class: n("class"),
@@ -183,41 +139,18 @@ impl Kind for Item {
             required_level: n("required_level"),
             display: n("display_id"),
             like,
-        });
-        Ok(())
+        })
     }
 
-    fn take_added(db: &mut Db) -> Option<Result<u32, String>> {
-        db.item_added.take()
-    }
-
-    fn plan_delete(db: &mut Db, id: u32) -> Result<(), String> {
-        db.plan_item_delete(id);
-        Ok(())
-    }
-
-    /// The worker's plan, with the locks it's the key of (Lock.dbc, which only forge's client
-    /// side reads).
-    fn take_plan(db: &mut Db, sh: &Shared) -> Option<Result<Value, String>> {
-        let p = db.item_delete_plan.take()?;
-        Some(p.map(|mut p| {
-            p.blockers.extend(crate::item_delete::lock_blockers(sh.cat, p.entry));
-            plan_json(&p)
-        }))
-    }
-
-    fn delete(db: &mut Db, id: u32, with_lists: bool) -> Result<(), String> {
-        db.delete_item(id, with_lists);
-        Ok(())
-    }
-
-    fn take_deleted(db: &mut Db) -> Option<Result<Vec<String>, String>> {
-        db.item_deleted.take().map(|r| r.map(|(_, kept)| kept))
+    /// The locks it's the key of block its delete (Lock.dbc, which only forge's client side
+    /// reads).
+    fn finish_plan(plan: &mut DeletePlan, sh: &Shared) {
+        plan.blockers.extend(crate::records::items::delete::lock_blockers(sh.cat, plan.entry));
     }
 }
 
 /// `item.damage` and `sound.item`.
-pub fn calls(mut play: ResMut<crate::sound::Sounds>, msgs: Res<WebMsgs>, mut out: ResMut<WebOut>) {
+pub fn calls(mut play: ResMut<crate::world::sound::Sounds>, msgs: Res<WebMsgs>, mut out: ResMut<WebOut>) {
     for c in msgs.calls("item.damage") {
         out.reply(c.id, Ok(damage(c.args)));
     }
@@ -240,7 +173,7 @@ pub fn calls(mut play: ResMut<crate::sound::Sounds>, msgs: Res<WebMsgs>, mut out
 /// A weapon's damage per second, Blizzard's usual for one like it, and Suggest's range for
 /// the first damage line (the other lines kept).
 fn damage(a: &Value) -> Value {
-    use crate::weapon_damage as wd;
+    use crate::records::items::weapon_damage as wd;
     let n = |k: &str| a[k].as_i64().unwrap_or(0);
     let ranges: Vec<(f64, f64)> = a["ranges"]
         .as_array()

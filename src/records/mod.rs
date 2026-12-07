@@ -1,0 +1,43 @@
+//! Records: what the editors edit, as rows of the world database and the client's tables.
+//!
+//! [`record`] is the shape they share: one thing as its rows in several tables, edited as a
+//! copy and saved as the rows that differ. Each kind of record has a module that lists,
+//! reads, saves and makes them, with its own pieces under it:
+//!
+//! - [`quests`] (`delete`, and Blizzard's reward tables in `rewards`);
+//! - [`creatures`] (`delete`);
+//! - [`gameobjects`] (`delete`, and what each type's numbers mean in `types`);
+//! - [`items`] (`delete`, what the numbers mean in `types`, Blizzard's weapon damage in
+//!   `weapon_damage`);
+//! - [`displays`]: creature displays, most of them rows of the client's tables;
+//! - [`factions`]: factions and their templates, saved to the server's rows and the client's
+//!   tables together;
+//! - [`lists`]: loot tables, vendor and trainer lists, gossip menus, spell lists, AI events:
+//!   edited inside the record that names them (`gossip`, and `loot_suggest` for Suggest);
+//! - [`locks`]: `Lock.dbc` rows, edited inside the object or item that names them;
+//! - [`pages`]: readable text (`page_text`), edited inside the item or object that shows it;
+//! - [`spawns`]: a spawn's rows (add, move, delete, with everything that hangs off it).
+//!
+//! Shared by the kinds: [`delete`] (the plan a delete fills in: what goes, what else changes,
+//! what blocks it) and [`sql`] (the next free id, whether a table has a column…).
+//!
+//! None of these writes anything: each returns the rows to change as
+//! [`crate::changes::history::Item`]s, and the database worker ([`crate::db`]) records them.
+
+pub mod creatures;
+pub mod delete;
+pub mod displays;
+pub mod factions;
+pub mod gameobjects;
+pub mod items;
+pub mod lists;
+pub mod locks;
+pub mod pages;
+pub mod quests;
+pub mod record;
+pub mod spawns;
+pub mod sql;
+
+/// Who uses something others can share (a lock, a text): (what, entry, name), e.g.
+/// ("object", 2843, "Battered Chest").
+pub type Users = Vec<(&'static str, u32, String)>;

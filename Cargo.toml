@@ -58,6 +58,8 @@ anyhow = "1"
 # The history: rows stored as JSON with their exact MySQL types, and file versions named by their
 # SHA-256. Both already in the tree (same versions as the lockfile).
 serde_json = "1"
+# The snapshot of the world database (already in the tree: the mysql crate uses it).
+flate2 = "1"
 sha2 = "0.10"
 
 # The archives' sounds (WAV: PCM and ADPCM; MP3) for the editors' ▶, decoded to samples that

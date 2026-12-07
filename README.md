@@ -3,9 +3,16 @@
 An all-in-one world editor for a **VMaNGOS** server and the **benilla** client (WoW 1.12.1),
 built from scratch in Rust on top of benilla's own world engine.
 
-**Stage 1: world viewer.** Fly the world exactly as benilla renders it (terrain, buildings,
-doodads, water, sky and lighting, streamed straight from the client's MPQs), populated with every
-creature and gameobject spawn from your VMaNGOS world database, drawn with its real model.
+- **The world, as the game draws it.** Fly the world exactly as benilla renders it (terrain,
+  buildings, doodads, water, sky and lighting, streamed straight from the client's MPQs),
+  populated with every creature and gameobject spawn from your VMaNGOS world database, drawn
+  with its real model. Add, move, turn and delete spawns in place.
+- **Editors built for designers, not tables.** Creatures, gameobjects, items, quests and
+  creature displays, each with everything about the record in one window: its loot, gossip,
+  vendor lists, locks, spells and AI events are edited right there.
+- **Changes you can read.** Every edit is written to the server and kept as a small text file
+  in a folder of your own: back it up, put it in git, carry it to another computer.
+- **Play.** One button starts the servers and the game on what you just made.
 
 ## Layout
 
@@ -45,12 +52,15 @@ until it has three things:
 - **Client folder**: the benilla folder that holds `Data/` with the MPQs (e.g. `WoWServer/client`).
 - **Server folder**: the VMaNGOS folder with `mangosd` (`mangosd.exe`) and `mangosd.conf`, either
   directly in it or in `bin/` and `etc/` (e.g. `WoWServer/server`).
-- **The sandbox**: forge's copy of the world database and of the game's data (hard links,
-  kept in a `sandbox` folder beside forge, on its own). forge edits only the sandbox, never the
-  real server or client, so it doesn't run without one. **Build the sandbox** makes it (a
-  minute or so the first time); **Rebuild…** copies the real ones again and makes your changes
-  again on top. forge has to sit on the same drive as the client and server, outside their
-  folders.
+- **Changes folder**: where your changes are kept (e.g. `WoWServer/changes`; forge suggests it
+  and makes it). forge edits your server directly, and every change is also a small text file
+  here: one per changed record, holding only what differs and what it was before. It is the
+  one thing to back up or copy to another computer: each time forge opens, it makes the
+  database match the folder.
+
+forge logs in to the database as your server does (the login in `mangosd.conf`; see
+`[database]` below), so there is no MySQL user or database to make for it. The start menu
+says what is missing.
 
 Paste a path or use **Browse…**. Everything is checked as you go; while something is missing
 **Continue** is greyed and a yellow line under it says why. Continue saves `forge.toml` and
@@ -64,10 +74,11 @@ Beside the executable; forge makes it, with the defaults, when there is none (`-
 or the `FORGE_CONFIG` environment variable name another file). Folder paths may be relative to
 the file.
 
-- `[client] folder`, `[server] folder`: set by the start menu and Settings › Folders.
+- `[client] folder`, `[server] folder`, `[changes] folder`: set by the start menu and
+  Settings › Folders.
 - `[database]`: with `use_server_conf = true` (the default) forge connects with the server's own
-  `mangosd.conf` settings (`WorldDatabase.Info` and `WowPatch`), so it always talks to the database
-  your server does, local or remote. Turn it off under **Settings › Database** (or on the start
+  `mangosd.conf` settings (`WorldDatabase.Info`, login included, and `WowPatch`), so it always talks
+  to the database your server does, local or remote. Turn it off under **Settings › Database** (or on the start
   menu) to enter a connection by hand; those settings, password included, are saved in plain text in `forge.toml`.
 - `[viewer]`: start map and position, name-label distance, camera speed, and your saved locations.
 
@@ -88,24 +99,48 @@ All of them are listed in forge too: **Help ▾ › Controls…** (Settings › 
 | G / R / B | Move / turn (it faces the cursor) / snap the selected spawn to the ground |
 | N / Del | Add a spawn / delete the selected one |
 | M | Minimap |
-| Ctrl/⌘+F | Find spawn |
+| Ctrl/⌘+F | Find spawn (every map, with its map and zone) |
 | Ctrl/⌘+Z (+Shift) | Undo (redo) |
-| Esc | Put back a move, close what's open, clear the selection |
+| Esc | Cancel a move, close what's open, clear the selection |
 
 ## What's in the window
 
 One bar at the top, the world under it, a status bar at the bottom:
 
-- **Edit ▾**: Undo, Redo, History….
+- **Edit ▾**: Undo, Redo (the changes made since forge opened).
 - **World ▾**: add / snap / delete a spawn; Find spawn, a box for a position (`x y z [map]`),
   the cities and your saved places; what's shown (creatures, gameobjects, names).
-- **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays), Minimap,
-  Settings… (General, Keybinds, Folders, Database, Sandbox, Servers).
+- **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays, Factions),
+  Minimap, Settings… (General, Keybinds, Folders, Database, Servers). In any editor, an id
+  that names a record (an item, a creature, a faction…) has ✏ to open it in its editor, and
+  its search ends with "✚ New …". Readable text (a book, a letter, a plaque) is edited in
+  place, page by page; a faction is saved to the server and the client together.
 - **Help ▾**: Controls… (every key, in Settings › Keybinds).
 - Then where the camera is (click for map, zone, position, facing and tile, each copyable),
-  **Publish**, **▶ Sandbox** and **▶ Live**.
+  **Changes** and the ▶ ↻ ■ buttons.
+- **Changes**: every thing you changed (a creature, a spawn, an item…), the one changed last
+  first, with the date of its last change and **Restore** (all of its changes); ⏵ shows its
+  changes, newest first, each with "N rows affected", when, the rows it wrote (each column
+  with what it was and is now) and its own **Restore** (an older change takes the same
+  columns from later ones; you are told which first), and rows somebody changed outside forge
+  (SQL run by hand, a GM command, a VMaNGOS update), each with **Keep** (it becomes one of
+  your changes) or **Discard** (it is written back). Ctrl/⌘+Z undoes a Keep or Discard and
+  puts the row back on that list.
+  forge finds those with a snapshot of the database, kept beside `forge.toml`: it checks
+  each time it connects and when you press **Check** (on a record you changed too, the
+  other columns); **New snapshot** accepts everything as it is now. **VMaNGOS updates**:
+  **Import** runs the world database's updates from the VMaNGOS source's `sql/migrations`
+  that haven't run yet, then lists only the rows they changed on records you changed
+  (Keep or Discard each); the rest is accepted. The changes folder is plain text files: keep its history with your own git if
+  you want one.
+- **▶ Play**: starts the login server and the server if they're off, then the game.
+  **↻ Restart**: restarts the server and the game, and puts you back on the character you
+  were on; it turns yellow when the server has yet to read something you changed (it reads
+  the world when it starts). **■ Stop**: closes the game and stops both servers. With the
+  game's account and password under Settings › Servers, Play and Restart log in by
+  themselves.
 - The selected spawn's card (top centre) names it and opens its template in its editor.
-- **Status bar**: database, sandbox, servers, spawn counts, streaming progress, fly speed, frame
+- **Status bar**: database, servers, spawn counts, streaming progress, fly speed, frame
   rate.
 
 ## Current limits
@@ -123,13 +158,28 @@ One bar at the top, the world under it, a status bar at the bottom:
   an amber capsule for creatures, a teal cube for gameobjects.
 - Not drawn: looping emotes (`emote_state`), and weapon enchant glows, which 1.12 NPCs don't
   have.
-- Every edit goes to the sandbox; the real server and client change only through Publish.
+- Edits go straight to the server forge is pointed at: use it on a development server. Client
+  table edits (displays, locks, factions) reach the game as `client/Data/patch-F.MPQ`.
 - No TLS for MySQL yet. Before connecting to a server over the internet, add the `rustls-tls`
   feature to the `mysql` dependency and use an SSH tunnel or VPN.
 
 ## Next stages
 
-1. Looping emotes.
-2. Spawn editing (move, rotate, add, delete), with VMaNGOS-safe writes.
-3. Template editors (creatures, gameobjects, quests, items) built for designers rather than tables.
-4. Client-side data (DBC) and map edits, kept in step with the server.
+1. Looping emotes in the world view.
+2. Editors for the client's other tables (DBC) and for maps, kept in step with the server.
+3. Sending changes to a live server, and the server handing changed client rows to benilla
+   at login (today client-table edits reach the game as `patch-F.MPQ`).
+4. Windows: the web view's Windows side is written but not yet tried.
+
+## Where the code is
+
+- `src/` is forge itself (Rust: the world, the database, the files). `src/main.rs` opens
+  with a map of it: what each folder is for, how an edit travels from a click to the
+  database, and where to add things. Every folder's `mod.rs` and every file starts by saying
+  what it holds.
+- `ui/` is everything drawn over the world (React: the bar, every window and editor).
+  `ui/README.md` is its guide: where things are, how to add a field, an editor or a window.
+- Tests: `cargo test --release`. The ones that write to a database run only with
+  `FORGE_TEST_DB=<user>:<password>@<host>:<port>` (a login allowed to create and drop
+  databases named `forge_test_…`; they touch no other) and pass empty without it. See
+  `src/testing.rs`.

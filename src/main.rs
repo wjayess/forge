@@ -1,71 +1,68 @@
-//! forge: an all-in-one world editor for a VMaNGOS server and the benilla client.
+//! forge: an all-in-one world editor for a VMaNGOS server and the benilla client (WoW 1.12.1).
 //!
-//! forge always opens on its start menu ([`setup`]), which checks the client folder, the server
-//! folder (`forge.toml`) and the sandbox beside forge; until Continue the world is held back.
-//! Continue starts the world.
+//! forge is one window. benilla's own engine (`benilla-world`) draws the world straight from
+//! the client's MPQs, and a web page laid over it (React, in `ui/`) draws every menu, window
+//! and editor. Rust owns the world, the database and the files; the page only draws and asks.
 //!
-//! Stage 1 of the editor is the world viewer: benilla's own engine (`benilla-world`) renders the
-//! map straight from the client's MPQs, an editor camera flies it, and the VMaNGOS world database
-//! populates it with every creature and gameobject spawn, drawn with its real model. The engine boot mirrors
-//! `benilla-worldview`, the engine-only viewer that ships with benilla.
+//! # Finding your way
+//!
+//! Each folder of `src/` is one part of forge, and its `mod.rs` says what every file in it
+//! holds; every file opens with a comment saying the same of itself.
+//!
+//! - [`startup`]: `forge.toml`, the start menu (nothing loads until the folders and the
+//!   database check out), where the camera was.
+//! - [`world`]: the world view. The camera, the spawns and their models, names, the
+//!   selection ring, and the keys that move, turn, add and delete spawns.
+//! - [`db`]: the database, on a worker thread. The app hands it jobs and reads its answers
+//!   once a frame, so a slow server never stalls a frame.
+//! - [`records`]: what the editors edit. One module per kind (quests, creatures,
+//!   gameobjects, items, displays, factions, lists, locks, readable text), each returning the rows a save, an add or
+//!   a delete changes.
+//! - [`changes`]: every edit goes through [`changes::history`], which writes it as a small
+//!   text file in the changes folder and then into the game. The folder is the truth.
+//! - [`client`]: the client's files. Reading and writing DBC tables and forge's patch MPQ.
+//! - [`servers`]: starting and stopping realmd, mangosd and the game.
+//! - [`web`]: the page (React, in `ui/`): the web view and everything that answers it.
+//!
+//! # How an edit travels
+//!
+//! 1. The page calls forge (`creature.save`): `web/editor.rs` answers every editor's calls
+//!    the same way, through that kind's `web::editor::Kind`.
+//! 2. That becomes a job for the worker thread ([`db::Db::save`]), which runs the kind's
+//!    [`db::RecordKind::save`].
+//! 3. The record's module ([`records::creatures`]) compares the edited record with the one
+//!    read and returns the rows that differ as [`changes::history::Item`]s.
+//! 4. [`changes::history::History::record`] writes them to the changes folder, then to the
+//!    game.
+//! 5. The answer comes back as a [`db::DbEvent`]; the world and the page update from it.
+//!
+//! # Adding things
+//!
+//! A new kind of record is three small pieces: `impl db::RecordKind` (a file in
+//! `db/kinds/`), `impl web::editor::Kind` (a file in `web/`), and a `defineEditor` on the
+//! page (`ui/README.md`), with its line in `ui/src/data/targets.ts` so every id naming one
+//! opens it. A new thing the database does is a method on `db::Session` and
+//! one on `db::Db` that asks for it. A new key goes in `ui/src/data/keys.ts`. Tests that
+//! need a database or a folder use `testing.rs`.
 
 use bevy::prelude::*;
 
-mod camera;
-mod catalog;
-mod config;
+mod changes;
+mod client;
 mod db;
-mod dbc;
-mod dbc_table;
-mod display_dbc;
-mod displays;
-mod mpq_write;
-mod sound;
-mod editing;
-mod edits;
-mod fps;
-mod gameobjects;
-mod go_delete;
-mod item_delete;
-mod go_types;
-mod history;
-mod item_types;
-mod items;
-mod live;
-mod loading;
-mod loot_suggest;
-mod mode;
-mod models;
-mod names;
-mod nav;
-mod occlusion;
-mod play;
-mod process;
-mod publish;
-mod quest_rewards;
-mod weapon_damage;
-mod weapon_damage_data;
-mod creature_delete;
-mod list_gossip;
-mod lock_edit;
-mod lists;
-mod creatures;
-mod quest_delete;
-mod quests;
-mod reaction;
-mod realmd;
-mod record;
-mod ring;
-mod sandbox;
-mod setup;
-mod esc;
-mod spawn_edit;
-mod spawns;
-mod state;
-mod store;
-mod testrealm;
+mod records;
+mod servers;
+mod startup;
 mod web;
-mod window_size;
+mod world;
+
+#[cfg(test)]
+mod testing;
+
+use client::catalog;
+use servers::{play, process, realmd};
+use startup::{config, setup, state, window_size};
+use world::{camera, editing, esc, fps, loading, mode, models, names, nav, reaction, ring, sound, spawn_edit, spawns};
 
 fn main() -> AppExit {
     let args = config::args();
@@ -76,7 +73,7 @@ fn main() -> AppExit {
     let data_dir = setup::client_data(&cfg);
     // Until Continue the servers' pieces know of no folders.
     let realmd = realmd::Realmd::new(None, None, process::record_path(&cfg.path));
-    let live = live::Live::new(Default::default(), Default::default(), Default::default());
+    let play = play::Play::new(Default::default(), Default::default(), Default::default(), (None, None));
 
     // The engine resolves the client install from `$WOW_DATA` in more than one place, and seeds
     // its starting map from `$WOW_MAP`. Set both before anything reads them (single-threaded here).
@@ -135,12 +132,11 @@ fn main() -> AppExit {
     app.insert_resource(benilla_world::schedule::WorldLive(false));
     app.insert_resource(loading::Loading::held());
 
-    app.insert_resource(play::Play::new(&cfg));
+    app.insert_resource(play);
     app.insert_resource(setup::Booted(data_dir));
     app.insert_resource(setup::Start::new(&cfg));
     app.insert_resource(cfg);
     app.insert_resource(realmd);
-    app.insert_resource(live);
     app.init_resource::<mode::WorldMode>();
     if let Some(view) = resume {
         app.insert_resource(view);
@@ -158,13 +154,11 @@ fn main() -> AppExit {
         ring::RingPlugin,
         names::NamesPlugin,
         editing::EditingPlugin,
-        testrealm::TestRealmPlugin,
     ));
     // Past the 15 a tuple takes.
     app.add_plugins((
         realmd::RealmdPlugin,
         play::PlayPlugin,
-        live::LivePlugin,
         window_size::WindowSizePlugin,
         spawn_edit::SpawnEditPlugin,
         esc::EscPlugin,

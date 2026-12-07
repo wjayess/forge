@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import { useTopic } from "../bridge";
 import { Lookup } from "../kit/boxes";
+import { TARGETS } from "./targets";
 
 type Pairs = [number, string][];
 
@@ -35,7 +36,7 @@ export function useDbcNames(): DbcNames {
       t
         ? {
             spells: new Lookup(t.spells),
-            factions: new Lookup(t.factions),
+            factions: new Lookup(t.factions, TARGETS.faction),
             skills: new Lookup(t.skills),
             zones: new Lookup(t.zones),
             itemSets: new Lookup(t.item_sets),
@@ -51,13 +52,13 @@ export function useDbcNames(): DbcNames {
 /** Every quest's title. */
 export function useQuestNames(): Lookup {
   const t = useTopic<Pairs>("names.quests");
-  return useMemo(() => new Lookup(t ?? []), [t]);
+  return useMemo(() => new Lookup(t ?? [], TARGETS.quest), [t]);
 }
 
 /** Every creature's name. */
 export function useCreatureNames(): Lookup {
   const t = useTopic<Pairs>("names.creatures");
-  return useMemo(() => new Lookup(t ?? []), [t]);
+  return useMemo(() => new Lookup(t ?? [], TARGETS.creature), [t]);
 }
 
 export type LockNames = {
@@ -81,7 +82,7 @@ export function useListNames(): Map<string, string> {
 /** Every item's name (for keys and quest drops outside the item editor). */
 export function useItemNames(): Lookup {
   const t = useTopic<Pairs>("names.items");
-  return useMemo(() => new Lookup(t ?? []), [t]);
+  return useMemo(() => new Lookup(t ?? [], TARGETS.item), [t]);
 }
 
 /** Every gameobject model as "Chest02 · Battered Chest". */
@@ -97,16 +98,20 @@ export type FactionNames = {
   reaction: Map<number, [string, string]>;
 };
 
-/** Faction templates and the reaction each shows in the world. */
+/** Faction templates and the reaction each shows in the world. A template's ✏ opens its
+ *  faction (a creature or object names a template, the faction editor edits both). */
 export function useFactionNames(): FactionNames {
-  const t = useTopic<[number, string, string, string][]>("names.factions");
-  return useMemo(
-    () => ({
-      lookup: new Lookup((t ?? []).map(([id, n]) => [id, n])),
+  const t = useTopic<[number, string, string, string, number][]>("names.factions");
+  return useMemo(() => {
+    const faction = new Map((t ?? []).map(([id, , , , f]) => [id, f]));
+    return {
+      lookup: new Lookup(
+        (t ?? []).map(([id, n]) => [id, n]),
+        { ...TARGETS.faction, props: (id) => ({ id: faction.get(id) ?? 0 }) },
+      ),
       reaction: new Map((t ?? []).map(([id, , word, color]) => [id, [word, color]])),
-    }),
-    [t],
-  );
+    };
+  }, [t]);
 }
 
 export type CreatureDisplayNames = {
@@ -120,7 +125,7 @@ export type CreatureDisplayNames = {
 export function useCreatureDisplayNames(): CreatureDisplayNames {
   const t = useTopic<[number, string, number][]>("names.creature_displays");
   return useMemo(
-    () => ({ lookup: new Lookup((t ?? []).map(([id, n]) => [id, n])), scales: new Map((t ?? []).map(([id, , s]) => [id, s])) }),
+    () => ({ lookup: new Lookup((t ?? []).map(([id, n]) => [id, n]), TARGETS.display), scales: new Map((t ?? []).map(([id, , s]) => [id, s])) }),
     [t],
   );
 }

@@ -1,5 +1,5 @@
 //! What every web window needs to know about forge, pushed as the "app" topic whenever it
-//! changes: the database's and sandbox's state, the history's counter (editors re-read their
+//! changes: the database's state, the history's counter (editors re-read their
 //! record when it moves) and the spawn selected in the world. Also the page's "a modal window
 //! is open" message, who has the mouse and keyboard ([`UiCapture`]), Undo / Redo for the
 //! page, `app.zone` (the zone the camera is in) and the world keys that open a page window.
@@ -7,9 +7,10 @@
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::camera::UiCapture;
-use crate::db::{Db, SpawnKind};
-use crate::nav::{Teleport, TeleportView};
+use crate::world::camera::UiCapture;
+use crate::db::Db;
+use crate::records::spawns::SpawnKind;
+use crate::world::nav::{Teleport, TeleportView};
 
 use super::{WebKeys, WebModal, WebMsgs, WebOut};
 
@@ -20,7 +21,7 @@ pub struct AppState {
 }
 
 /// A malformed forge.toml says so at startup (Settings shows it too).
-pub fn config_error(cfg: Res<crate::config::ForgeConfig>, mut db: ResMut<Db>) {
+pub fn config_error(cfg: Res<crate::startup::config::ForgeConfig>, mut db: ResMut<Db>) {
     if let Some(e) = &cfg.error {
         db.notices.push(format!("forge.toml has an error: {e}"));
     }
@@ -30,7 +31,7 @@ pub fn config_error(cfg: Res<crate::config::ForgeConfig>, mut db: ResMut<Db>) {
 pub fn hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     capture: Res<UiCapture>,
-    store: Res<crate::spawns::SpawnStore>,
+    store: Res<crate::world::spawns::SpawnStore>,
     mut out: ResMut<WebOut>,
     mut teleport: MessageWriter<Teleport>,
 ) {
@@ -48,13 +49,13 @@ pub fn hotkeys(
 pub fn drive(
     mut state: ResMut<AppState>,
     db: Res<Db>,
-    store: Res<crate::spawns::SpawnStore>,
+    store: Res<crate::world::spawns::SpawnStore>,
     msgs: Res<WebMsgs>,
     mut out: ResMut<WebOut>,
     mut modal: ResMut<WebModal>,
-    mut spawn_edit: ResMut<crate::spawn_edit::SpawnEdit>,
-    (owner, loading, mut capture): (Res<WebKeys>, Res<crate::loading::Loading>, ResMut<UiCapture>),
-    nav: Res<crate::nav::NavReadout>,
+    mut spawn_edit: ResMut<crate::world::spawn_edit::SpawnEdit>,
+    (owner, loading, mut capture): (Res<WebKeys>, Res<crate::world::loading::Loading>, ResMut<UiCapture>),
+    nav: Res<crate::world::nav::NavReadout>,
 ) {
     if msgs.ready() {
         state.sent = None;
@@ -88,9 +89,15 @@ pub fn drive(
     // Ctrl/⌘+Z in a web window: Undo and Redo.
     for c in msgs.calls("edit.") {
         let result = match c.name {
-            _ if !db.sandbox_ready() => Err(crate::editing::NEEDS_SANDBOX.to_string()),
-            "edit.undo" => Ok(db.undo_latest()),
-            "edit.redo" => Ok(db.redo_latest()),
+            _ if !db.is_connected() => Err(crate::world::editing::NEEDS_DATABASE.to_string()),
+            "edit.undo" => {
+                db.undo_latest();
+                Ok(())
+            }
+            "edit.redo" => {
+                db.redo_latest();
+                Ok(())
+            }
             other => Err(format!("forge has no \"{other}\"")),
         };
         out.reply(c.id, result.map(|()| Value::Null));
@@ -102,11 +109,11 @@ pub fn drive(
             "guid": s.guid,
             "name": s.name,
             "display": s.display_id,
+            "faction": s.faction,
         })
     });
     let now = json!({
         "connected": db.is_connected(),
-        "sandbox": db.sandbox_ready(),
         "history": db.history_gen,
         "selection": selection,
     });

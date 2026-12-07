@@ -3,7 +3,7 @@
 // a far jump). forge says when and how far along (topic "loading") and serves the art.
 
 import { useTopic } from "../bridge";
-import { useKeys } from "../kit/layers";
+import { useKeys } from "../kit/keyboard";
 
 type Loading = { active: boolean; art?: string | null; fraction?: number };
 

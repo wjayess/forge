@@ -2,17 +2,23 @@
 // none of them knows about records (editor/fields.tsx connects them to columns).
 
 import { KeyboardEvent, RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Cut, Popover } from "./basics";
-import { PLAIN } from "./layers";
+import { Copy, Cut, EditMark, Popover } from "./basics";
+import { choiceKeys, PLAIN } from "./keyboard";
+import { openProps, Target, useOpener } from "./opener";
 
 // ── Names for ids ───────────────────────────────────────────────────────────────────────
 
-/** id → name, with a search (an exact id first, then names containing the text). */
+/** id → name, with a search (an exact id first, then names containing the text). With a
+ *  `target`, the ids are things an editor edits: an IdBox using it offers ✏ and ✚ New
+ *  (kit/opener.tsx). */
 export class Lookup {
   private names = new Map<number, string>();
   private lower: [number, string, string][] | null = null;
 
-  constructor(private pairs: [number, string][] = []) {
+  constructor(
+    private pairs: [number, string][] = [],
+    readonly target?: Target,
+  ) {
     for (const [id, n] of pairs) this.names.set(id, n);
   }
 
@@ -53,8 +59,12 @@ export function NumberBox(props: {
   bad?: boolean;
   /** Narrower than usual (a cell of a list box). */
   width?: number;
+  /** The box was left after typing in it: its last value (a least–most pair follows then, not
+   *  on each key, so a half-typed number never moves the other). */
+  onDone?: (v: number) => void;
 }) {
   const [typing, setTyping] = useState<string | null>(null);
+  const typed = useRef<number | null>(null);
   return (
     <input
       {...PLAIN}
@@ -72,9 +82,15 @@ export function NumberBox(props: {
         if (!props.decimal) v = Math.trunc(v);
         if (props.min !== undefined) v = Math.max(props.min, v);
         if (props.max !== undefined) v = Math.min(props.max, v);
+        typed.current = v;
         props.onChange(v);
       }}
-      onBlur={() => setTyping(null)}
+      onBlur={() => {
+        setTyping(null);
+        if (typed.current !== null) props.onDone?.(typed.current);
+        typed.current = null;
+      }}
+      onKeyDown={leaveOnEnter}
     />
   );
 }
@@ -90,8 +106,17 @@ export function TextBox(props: { value: string; onChange: (v: string) => void; p
       placeholder={props.placeholder}
       disabled={props.disabled}
       onChange={(e) => props.onChange(e.target.value)}
+      onKeyDown={leaveOnEnter}
     />
   );
+}
+
+/** Enter in a one-line box: done with it (as Tab, but staying where it is). */
+function leaveOnEnter(e: KeyboardEvent<HTMLInputElement>) {
+  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+    e.preventDefault();
+    e.currentTarget.blur();
+  }
 }
 
 /** Text of several lines (greetings, quest texts), the section's full width, as tall as
@@ -128,9 +153,13 @@ export function Slider(props: { value: number; max: number; onChange: (v: number
 
 export type Option = { value: number; label: string; hover?: string; color?: string; off?: string };
 
+/** A dropdown's options from (value, label) pairs, as forge sends its lists. */
+export const options = (pairs: readonly (readonly [number, string])[]): Option[] => pairs.map(([value, label]) => ({ value, label }));
+
 /** Every search in forge looks the same: the 🔍 inside the box on the left, a divider, then
  *  what's typed, with just "Search…" until then (where the box sits says what it searches).
- *  A click anywhere on it types. `frame` is the whole box (for a popover to open under). */
+ *  A click anywhere on it types; Enter leaves it. `frame` is the whole box (for a popover to
+ *  open under). */
 export function SearchBox(props: {
   value: string;
   onChange: (v: string) => void;
@@ -153,14 +182,22 @@ export function SearchBox(props: {
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
         onFocus={props.onFocus}
-        onKeyDown={props.onKeyDown}
+        // Enter does the box's own thing (if any: take the top line), then leaves the box.
+        onKeyDown={(e) => {
+          props.onKeyDown?.(e);
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+        }}
       />
     </label>
   );
 }
 
+/** A dropdown with more options than this gets a search; a shorter one is a plain list. */
+const SEARCH_PAST = 40;
+
 /** A dropdown. A stored value that isn't one of the options shows as "Unusual: N" (amber) and
- *  is kept until another is picked. Long lists get a search. */
+ *  is kept until another is picked. Long lists get a search. Outlined while focused or open;
+ *  the focus comes back to it when its list closes (so Tab goes on from it). */
 export function Choice(props: { value: number; options: Option[]; onChange: (v: number) => void; width?: number; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -170,11 +207,25 @@ export function Choice(props: { value: number; options: Option[]; onChange: (v: 
     const t = q.trim().toLowerCase();
     return t ? props.options.filter((o) => o.label.toLowerCase().includes(t)) : props.options;
   }, [q, props.options]);
+  // ↑ / ↓ with the focus on it and its list closed: the option before / after (the kit's keys).
+  const step = useRef<(down: boolean) => void>(() => {});
+  step.current = (down) => {
+    const ok = props.options.filter((o) => !o.off || o.value === props.value);
+    const at = ok.findIndex((o) => o.value === props.value);
+    const next = at < 0 ? (down ? 0 : ok.length - 1) : at + (down ? 1 : -1);
+    if (next >= 0 && next < ok.length && ok[next].value !== props.value && !ok[next].off) props.onChange(ok[next].value);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || props.disabled) return;
+    choiceKeys.set(el, (d) => step.current(d));
+    return () => void choiceKeys.delete(el);
+  }, [props.disabled]);
   return (
     <>
       <button
         ref={ref}
-        className={"choice" + (now ? "" : " amber")}
+        className={"choice" + (now ? "" : " amber") + (open ? " open" : "")}
         style={{ width: props.width }}
         disabled={props.disabled}
         onClick={() => {
@@ -186,8 +237,8 @@ export function Choice(props: { value: number; options: Option[]; onChange: (v: 
         <span className="weak">⏷</span>
       </button>
       {open && (
-        <Popover anchor={ref} onClose={() => setOpen(false)} className="menu">
-          {props.options.length > 12 && (
+        <Popover anchor={ref} onClose={(why) => (why ? setOpen(false) : closeTo(ref, setOpen))} className="menu">
+          {props.options.length > SEARCH_PAST && (
             <SearchBox autoFocus value={q} onChange={setQ} />
           )}
           <div className="menu-list scroll">
@@ -200,7 +251,7 @@ export function Choice(props: { value: number; options: Option[]; onChange: (v: 
                 onClick={() => {
                   if (o.off) return;
                   props.onChange(o.value);
-                  setOpen(false);
+                  closeTo(ref, setOpen);
                 }}
               >
                 {o.label}
@@ -249,12 +300,27 @@ export function PickMenu(props: { label: string; items: { label: string; pick: (
 
 // ── Ids ─────────────────────────────────────────────────────────────────────────────────
 
+/** A dropdown's or id box's list closed: the focus goes back to its button. */
+function closeTo(ref: RefObject<HTMLButtonElement | null>, setOpen: (o: boolean) => void) {
+  setOpen(false);
+  setTimeout(() => ref.current?.focus({ preventScroll: true }), 0);
+}
+
 /** An id box: the number as stored (0 = none), 📋, then the picked id's name ("none" for 0,
  *  red "not found" for an id nothing has). Clicking the box opens its search: by name, or an
- *  id typed in (an exact id first; a number nothing has can still be used); Enter takes the
- *  top line. */
-export function IdBox(props: { value: number; onChange: (v: number) => void; lookup: Lookup; min?: number; max?: number }) {
+ *  id typed in (an exact id first; a number nothing has can still be used). */
+export function IdBox(props: {
+  value: number;
+  onChange: (v: number) => void;
+  lookup: Lookup;
+  min?: number;
+  max?: number;
+  /** Given to the editor ✏ opens, besides the id (the display editor's `from`). */
+  openWith?: object;
+}) {
   const [open, setOpen] = useState(false);
+  const opener = useOpener();
+  const target = opener ? props.lookup.target : undefined;
   const [q, setQ] = useState("");
   const ref = useRef<HTMLButtonElement>(null);
   const name = props.lookup.name(props.value);
@@ -273,11 +339,11 @@ export function IdBox(props: { value: number; onChange: (v: number) => void; loo
   }, [open]);
   const take = (id: number) => {
     props.onChange(id);
-    setOpen(false);
+    closeTo(ref, setOpen);
   };
   return (
     <span className="row idbox">
-      <button ref={ref} className="box num id-open" title="Search by name or id" onClick={() => setOpen((o) => !o)}>
+      <button ref={ref} className={"box num id-open" + (open ? " open" : "")} title="Search by name or id" onClick={() => setOpen((o) => !o)}>
         <span className="id-value">{props.value}</span>
         <span className="id-glass">🔍</span>
       </button>
@@ -285,20 +351,16 @@ export function IdBox(props: { value: number; onChange: (v: number) => void; loo
       {props.value === 0 ? (
         <span className="weak">none</span>
       ) : name !== undefined ? (
-        <Cut className="weak">{name}</Cut>
+        <>
+          <Cut className="weak">{name}</Cut>
+          {target && <EditMark hover={`Open ${name || "it"} in the ${target.thing} editor`} onClick={() => opener!(target.window, openProps(target, props.value, props.openWith))} />}
+        </>
       ) : (
         <span className="red">not found</span>
       )}
       {open && (
-        <Popover anchor={ref} onClose={() => setOpen(false)} className="menu" width={340}>
-          <SearchBox
-            autoFocus
-            value={q}
-            onChange={setQ}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && lines[0]) take(lines[0][0]);
-            }}
-          />
+        <Popover anchor={ref} onClose={(why) => (why ? setOpen(false) : closeTo(ref, setOpen))} className="menu" width={340}>
+          <SearchBox autoFocus value={q} onChange={setQ} />
           <div className="menu-list scroll">
             {lines.map(([id, n]) => (
               <div key={id} className={"menu-item" + (id === props.value ? " on" : "")} onClick={() => take(id)}>
@@ -306,6 +368,19 @@ export function IdBox(props: { value: number; onChange: (v: number) => void; loo
               </div>
             ))}
             {lines.length === 0 && <div className="weak menu-note">Nothing found</div>}
+            {/* Last, so Enter in the search still lights the first match. */}
+            {target && (
+              <div
+                className="menu-item"
+                title={`Make a new ${target.thing} in the ${target.thing} editor`}
+                onClick={() => {
+                  setOpen(false);
+                  opener!(target.window, { create: true });
+                }}
+              >
+                ✚ New {target.thing}…
+              </div>
+            )}
             {lines.length >= 200 && <div className="weak menu-note">Showing the first 200: type more to narrow it</div>}
           </div>
         </Popover>

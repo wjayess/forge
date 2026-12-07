@@ -1,6 +1,7 @@
 // A record's texts in the other clients' languages (locales_item, locales_gameobject,
-// locales_creature, locales_quest: one row by the record's entry, `<column>_loc<N>` per language): pick a
-// language, then type. The row is made once something is typed.
+// locales_creature, locales_quest, locales_faction: one row by the record's entry,
+// `<column>_loc<N>` per language): pick a language (those the table has), then type. The row
+// is made once something is typed.
 //
 //   before: (c) => <Translations c={c} table="locales_creature" fields={[["name", "Name", "…"]]} />
 
@@ -29,10 +30,12 @@ export function Translations(p: { c: Ctx<any>; table: string; fields: [string, s
         list.push(fresh);
       }
     });
+  // Only the languages the table has columns for (locales_faction stops at 6).
+  const langs = LANGS.filter(([n]) => p.fields.some(([col]) => `${col}_loc${n}` in r));
   return (
     <>
       <div className="row wrap">
-        {LANGS.map(([n, name]) => (
+        {langs.map(([n, name]) => (
           <button key={n} className={"tab" + (n === lang ? " on" : "")} onClick={() => setLang(n)}>
             {name}
           </button>

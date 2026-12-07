@@ -5,10 +5,9 @@
 //   <WeaponsBox h={host} row={row} setColumn={…} />
 
 import { int, newRow, Row, rows, rowsMut, setInt } from "../data/record";
-import { EditMark } from "../kit/basics";
 import { IdBox, NumberBox } from "../kit/boxes";
-import { Col, ListBox } from "../kit/layout";
-import { editTop, Host, kindBlockers, ListWaiting, SourceHeader, update, useTopList } from "./loot";
+import { Col, ListBox } from "../kit/listbox";
+import { editTop, Host, kindBlockers, ListWaiting, SourceHeader, update, useTopList } from "./attached";
 
 const KIND = "equipment";
 const TABLE = "creature_equip_template";
@@ -59,7 +58,6 @@ export function WeaponsBox(p: { h: Host; row: Row; setColumn(id: number): void }
           return (
             <span className="row nowrap" key={c}>
               <IdBox value={v} lookup={h.items} onChange={(x) => edit((list) => setInt(list[i], c, x))} />
-              {v > 0 && <EditMark hover="Open it in the item editor" onClick={() => h.openItem(v)} />}
             </span>
           );
         });

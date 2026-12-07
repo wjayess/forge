@@ -1,35 +1,42 @@
 // Messages for the user, bottom right, gone after a few seconds: `notify("Display: …")`.
 
-import { useEffect, useState } from "react";
+import { Signal, useSignal } from "./signal";
+
+/** How long a message stays. */
+const SHOWN_MS = 6000;
 
 type Toast = { n: number; text: string };
-let toasts: Toast[] = [];
-let n = 0;
-const subs = new Set<() => void>();
-const tell = () => subs.forEach((f) => f());
 
-export function notify(text: string) {
-  const t = { n: ++n, text };
-  toasts = [...toasts, t];
-  tell();
-  setTimeout(() => {
-    toasts = toasts.filter((x) => x !== t);
-    tell();
-  }, 6000);
+class Toasts {
+  private list: Toast[] = [];
+  private said = 0;
+  /** Tells when a message comes or goes. */
+  readonly changed = new Signal();
+
+  readonly notify = (text: string) => {
+    const t = { n: ++this.said, text };
+    this.list = [...this.list, t];
+    this.changed.tell();
+    setTimeout(() => {
+      this.list = this.list.filter((x) => x !== t);
+      this.changed.tell();
+    }, SHOWN_MS);
+  };
+
+  /** The messages showing now, oldest first. */
+  get showing(): readonly Toast[] {
+    return this.list;
+  }
 }
 
+const toasts = new Toasts();
+export const { notify } = toasts;
+
 export function ToastHost() {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    const f = () => bump((x) => x + 1);
-    subs.add(f);
-    return () => {
-      subs.delete(f);
-    };
-  }, []);
+  useSignal(toasts.changed);
   return (
     <div className="toasts">
-      {toasts.map((t) => (
+      {toasts.showing.map((t) => (
         <div key={t.n} className="toast" data-hit="">
           {t.text}
         </div>

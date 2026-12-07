@@ -11,8 +11,8 @@
 use mysql::Value;
 use serde_json::{json, Value as J};
 
-use crate::history::{cell_to_json, json_to_cell, Row};
-use crate::record::{Part, Record};
+use crate::changes::history::{cell_to_json, json_to_cell, Row};
+use crate::records::record::{Part, Record};
 
 pub fn cell(v: &Value) -> J {
     match v {

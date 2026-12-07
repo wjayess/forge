@@ -8,7 +8,7 @@ import { ALL_CLASSES, ALL_RACES, ALLIANCE, CLASS_BITS, everyone, HORDE, RACE_BIT
 import { int, Row, setInt } from "../data/record";
 import { Help } from "../kit/basics";
 import { Choice } from "../kit/boxes";
-import { Col, ListBox } from "../kit/layout";
+import { Col, ListBox } from "../kit/listbox";
 import { keepOrder } from "./order";
 import type { RowCtx } from "./spec";
 

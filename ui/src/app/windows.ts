@@ -5,13 +5,13 @@
 
 import "../editors/creature";
 import "../editors/display";
+import "../editors/faction";
 import "../editors/gameobject";
 import "../editors/item";
 import "../editors/quest";
 import "../shell/addspawn";
+import "../shell/changes";
 import "../shell/find";
-import "../shell/history";
-import "../shell/publish";
 import "../shell/settings";
 
 import { on } from "../bridge";

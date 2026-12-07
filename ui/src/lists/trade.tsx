@@ -17,11 +17,12 @@
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { change, int, newRow, RecordData, Row, rows, rowsMut, setInt } from "../data/record";
-import { Copy, EditMark, Popover } from "../kit/basics";
+import { Copy, Popover } from "../kit/basics";
 import { IdBox, Lookup, MoneyBox, NumberBox, SearchBox } from "../kit/boxes";
-import { Col, ListBox } from "../kit/layout";
+import { Col, ListBox } from "../kit/listbox";
 import { ask } from "../kit/windows";
-import { Att, editTop, Extras, Host, kindBlockers, ListWaiting, others, setTopChoice, shared, sideOf, Summary, update, useIndex, usersText, useTopList } from "./loot";
+import { Att, editTop, Host, kindBlockers, ListWaiting, others, setTopChoice, shared, sideOf, Summary, update, useIndex, usersText, useTopList } from "./attached";
+import { Extras } from "./loot";
 
 export type Trade = {
   /** The kind of its own rows, and of the shared list. */
@@ -145,7 +146,6 @@ function TradeRows(p: {
         <span className="lb-sub" key="item">
           <span className="row nowrap">
             <IdBox value={item} lookup={h.items} onChange={(v) => set(i)((x) => setInt(x, "item", v))} />
-            {item > 0 && <EditMark hover="Open it in the item editor" onClick={() => h.openItem(item)} />}
           </span>
           <Extras r={r} set={set(i)} />
         </span>,
@@ -409,7 +409,7 @@ export function TradeBox(p: { h: Host; t: Trade; row: Row; setRow(fn: (r: Row) =
           body: <span title={hover}>{`${h.name} ${t.verb}s list ${sharedId}, shared with ${short}. Take its ${n === 1 ? t.pick : `${n} ${t.things}`} along?`}</span>,
           esc: "cancel",
           buttons: [
-            { key: "copy", label: n === 1 ? `Take its ${t.pick}` : `Take its ${n} ${t.things}`, white: true, hover: `They become ${h.name}'s own; the others keep the shared list` },
+            { key: "copy", label: n === 1 ? `Take its ${t.pick}` : `Take its ${n} ${t.things}`, submit: true, hover: `They become ${h.name}'s own; the others keep the shared list` },
             { key: "empty", label: "Start empty", hover: `${h.name} stops using the list and starts with nothing of its own` },
             { key: "cancel", label: "Cancel", hover: "Keep sharing" },
           ],

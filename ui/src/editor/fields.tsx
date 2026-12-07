@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { Cell, float, int, kindOf, limit, RecordData, Row, rows, rowsMut, setFloat, setInt, setText, text } from "../data/record";
 import { Choice, IdBox, MoneyBox, NumberBox, Slider, TextArea, TextBox } from "../kit/boxes";
 import { FieldRow, Label, Other, Section, SubHeading } from "../kit/layout";
+import type { FactionNames } from "../data/names";
 import type { AdvancedPart, Ctx, FieldSpec, RowCtx, RowRef, SectionSpec } from "./spec";
 
 /** Row `at` of `table` (the first: the usual row a section edits). */
@@ -20,9 +21,29 @@ export function rowAt(rec: RecordData, table: string, at = 0): RowRef | null {
   };
 }
 
-export const firstRow = (rec: RecordData, table: string) => rowAt(rec, table, 0);
+/** What an editor does with the row of its main table it is editing (the patch row picked):
+ *
+ *      const { row, setRow, rowCtx } = mainRow<Extra>("item_template");
+ *      row(c)                          the row, or null when the record has none
+ *      setRow(c, (r) => setInt(r, "quality", 3))    change it (one undoable edit)
+ *      rowCtx(c)                       `c` with that row, for pieces that take a RowCtx
+ */
+export function mainRow<X>(table: string) {
+  const row = (c: Ctx<X>): Row | null => c.rowOf(table)?.row ?? null;
+  const setRow = (c: Ctx<X>, fn: (r: Row) => void) =>
+    c.change((d) => {
+      const r = rowsMut(d, table)[c.at];
+      if (r) fn(r);
+    });
+  const rowCtx = (c: Ctx<X>): RowCtx<X> | null => {
+    const ref = c.rowOf(table);
+    return ref ? { ...c, table, row: ref.row, setRow: (fn) => setRow(c, fn) } : null;
+  };
+  return { row, setRow, rowCtx };
+}
 
-function rowCtx<X>(c: Ctx<X>, ref: RowRef): RowCtx<X> {
+/** `c` with the row `ref` names, for pieces that take a RowCtx. */
+export function rowCtx<X>(c: Ctx<X>, ref: RowRef): RowCtx<X> {
   return {
     ...c,
     table: ref.table,
@@ -102,6 +123,19 @@ function Fields<X>({ list, c }: { list: FieldSpec<X>[]; c: RowCtx<X> }) {
         ),
       )}
     </>
+  );
+}
+
+/** The row's `faction` (a faction template) with the reaction it shows in the world after it
+ *  ("• Hostile", in its colour). `none` = what stands there instead while the id is 0. */
+export function FactionBox({ c, factions, none }: { c: Pick<RowCtx, "row" | "setRow">; factions: FactionNames; none?: string }) {
+  const f = int(c.row, "faction");
+  const [word, color] = factions.reaction.get(f) ?? ["Friendly", undefined];
+  return (
+    <span className="row">
+      <IdBox value={f} lookup={factions.lookup} onChange={(v) => c.setRow((r) => setInt(r, "faction", v))} />
+      {f === 0 && none ? <span className="weak">{`• ${none}`}</span> : <span style={{ color }}>{`• ${word}`}</span>}
+    </span>
   );
 }
 

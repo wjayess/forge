@@ -1,0 +1,81 @@
+//! What the editors look up beside their records: the lists a record names (loot, vendor
+//! items, gossip…), the names forge gives shared lists, who uses a lock, readable texts,
+//! where items drop, Blizzard's usual loot chances.
+
+use super::*;
+
+impl Session {
+    /// A list an editor shows in place (its kind's key and id; 0 = an empty one to fill).
+    pub(super) fn load_attached(&mut self, key: &'static str, id: u32) {
+        let Some(kind) = crate::records::lists::kind(key) else { return };
+        let list = crate::records::lists::load(&mut self.conn, &self.world, self.patch, kind, id).map(Box::new).map_err(|e| e.to_string());
+        self.send(DbEvent::Attached(key, id, list));
+    }
+
+    /// Every list of a kind, for a list box's Shared… menu.
+    pub(super) fn list_index(&mut self, key: &'static str) {
+        let Some(kind) = crate::records::lists::kind(key) else { return };
+        match crate::records::lists::index(&mut self.conn, &self.world, self.patch, kind) {
+            Ok(lists) => self.send(DbEvent::ListIndex(key, Arc::new(lists))),
+            Err(e) => self.notice(format!("Reading the {}s: {e}", kind.title.to_lowercase())),
+        }
+    }
+
+    /// The names forge gives shared lists (they are in the changes folder), to the app.
+    pub(super) fn send_list_names(&mut self) {
+        match crate::records::lists::list_names(&self.folder.root) {
+            Ok(names) => self.send(DbEvent::ListNames(Arc::new(names))),
+            Err(e) => self.notice(format!("Reading the list names: {e}")),
+        }
+    }
+
+    /// Name a shared list (empty: no name); the names are sent again.
+    pub(super) fn set_list_name(&mut self, key: &'static str, id: u32, name: &str) {
+        if let Err(e) = crate::records::lists::set_list_name(&self.folder.root, key, id, name) {
+            self.notice(format!("Naming list {id}: {e}"));
+        }
+        self.send_list_names();
+    }
+
+    /// `Lock.dbc` as the game has it, to the app (the lock boxes and lock names).
+    pub(super) fn send_lock_table(&mut self) {
+        match crate::records::locks::table(&self.folder.client()) {
+            Ok(table) => self.send(DbEvent::LockTable(Arc::new(table))),
+            Err(e) => bevy::log::warn!("forge: reading Lock.dbc: {e:#}"),
+        }
+    }
+
+    /// Who uses this lock (items and gameobjects), for the lock box.
+    pub(super) fn lock_users(&mut self, id: u32) {
+        match crate::records::locks::users(&mut self.conn, &self.world, id) {
+            Ok(users) => self.send(DbEvent::LockUsers(id, users)),
+            Err(e) => self.notice(format!("Who uses lock {id}: {e}")),
+        }
+    }
+
+    /// The readable text starting at page `first`, and who shows it (the page's pages box).
+    pub fn text(&mut self, first: u32) -> Result<(crate::records::pages::Text, crate::records::Users), HistoryError> {
+        let text = crate::records::pages::read(&mut self.conn, &self.world, first)?;
+        let users = if first == 0 { Vec::new() } else { crate::records::pages::users(&mut self.conn, &self.world, first)? };
+        Ok((text, users))
+    }
+
+    /// Every readable text, for the pages box's "Shared…".
+    pub fn texts(&mut self) -> Result<Vec<(u32, String, usize)>, HistoryError> {
+        crate::records::pages::index(&mut self.conn, &self.world)
+    }
+
+    /// Where these items drop, for the New quest wizard.
+    pub(super) fn item_drops(&mut self, items: &[u32]) {
+        let drops = crate::records::quests::drops(&mut self.conn, &self.world, items).unwrap_or_default();
+        self.send(DbEvent::ItemDrops(drops));
+    }
+
+    /// Blizzard's usual loot chances (the loot boxes' Suggest).
+    pub(super) fn loot_stats(&mut self) {
+        match crate::records::lists::loot_suggest::read(&mut self.conn, &self.world, self.patch) {
+            Ok(stats) => self.send(DbEvent::LootStats(Arc::new(stats))),
+            Err(e) => self.notice(format!("Reading the usual loot chances: {e}")),
+        }
+    }
+}

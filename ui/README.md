@@ -5,7 +5,7 @@ world, the database and the files; this folder only draws and asks.
 
 Everything forge shows that isn't the 3D world is here: every editor (displays, items,
 gameobjects, creatures, quests), the bar at the top and the status bar at the bottom, forge's
-own windows (Settings, Find spawn, History, Add spawn, Publish), the selected
+own windows (Settings, Find spawn, Changes, Add spawn), the selected
 spawn's card, the minimap, the loading screen and the start menu. forge has no egui left.
 
 ## Working on it
@@ -23,13 +23,19 @@ WebView2).
 
 ## Where things are
 
+A big piece is a folder: its `index.tsx` is the piece itself and opens with a map of the rest
+of the folder; `shared.tsx` is what its files have in common. Every file opens with a comment
+saying what it holds.
+
 ```
 src/
   main.tsx            start: windows, keys, the bridge
-  bridge.ts           talking to forge: call(), send(), useTopic()
-  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-shell.ts)
+  bridge.ts           talking to forge: call(), send(), on(), useTopic() (the Bridge)
+  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-factions.ts, mock-shell.ts)
   data/record.ts      a record's rows and typed values (int, float, text, setInt, …)
   data/names.ts       names every editor looks ids up in (spells, factions, quests, locks, lists)
+  data/targets.ts     every editor an id can open (TARGETS): a new editor adds its line here
+  data/locales.ts     the client languages a record can be translated into
   data/classes.ts     class and race bits (Alliance, Horde, "everyone")
   data/questRewards.ts Blizzard's quest rewards: Importance steps, XP, money, "quests like this"
   data/keys.ts        every key forge has (Settings › Keybinds): a new key goes in this list
@@ -37,19 +43,48 @@ src/
     kit.css           every colour and size (CSS variables at the top)
     basics.tsx        Surface, Popover, Help (the ?), Copy (📋), Cut ("…"), Warn, EditMark (✏),
                       Menu + MenuItem + SubMenu (the bar's dropdowns and their fly-outs)
-    boxes.tsx         NumberBox, TextBox, Slider, Choice, IdBox (🔍), NextFreeId, Lookup,
+    boxes.tsx         NumberBox, TextBox, Slider, Choice (+ options(pairs)), IdBox (🔍), NextFreeId, Lookup,
                       MoneyBox (g/s/c), Tags (flags), Check, SearchBox (every search)
-    layout.tsx        FieldRow, Section, Other, Tabs + Find a field, ListBox, RecordList
-    windows.tsx       the window manager: openWindow, Modal, ask() prompts, the loading cover
-    layers.ts         Esc, Tab, copy / paste / undo keys, who owns the keyboard (useKeys)
+    layout.tsx        FieldRow, Section, Other, Tabs + Find a field
+    listbox.tsx       ListBox + Col: anything holding several things
+    opener.tsx        what an id opens: Target (its editor), ✏ after the name and "✚ New …"
+                      at the end of its search (a Lookup made with a Target)
+    recordlist.tsx    RecordList: an editor's searchable list on the left
+    windows.tsx       the window manager (Windows: defineWindow, openWindow, the leave guard),
+                      Window, Modal, Submit, ask() prompts (Prompts), the loading cover
+    toasts.tsx        notify("…") (Toasts)
     modelview.tsx     the live 3D preview: <Preview help size under? />, placed by the editor
                       (spec.preview = {help, size}: a column; {help, inline}: in a section)
-    toasts.tsx        notify("…")
-  editor/
+    signal.ts         Signal: "something changed", told to whoever watches (+ useSignal)
+    claim.ts          Claim: the one holder of something right now (+ useClaim)
+    keyboard/         every key the page handles
+      index.ts        what the rest of the page imports (read this first)
+      keyboard.ts     Keyboard: one key press offered to each rule in turn
+      claims.ts       who a key belongs to right now: Save, Undo first, a list box's rows,
+                      the record list, an editor's two halves (useSaveKey, useFocusKeys, …)
+      esc.ts          the Esc stack: Esc closes one thing at a time, topmost first (useEsc)
+      owner.ts        who owns the keyboard, the page or the world (useKeys, useWorldModal)
+      focusedBox.ts   the list box in focus (only it has picked rows)
+      menuLines.ts    the lit line of a menu, dropdown or id box (↑ ↓ Enter Space)
+      page.ts         what's on the page: the typing box, the top layer, PLAIN
+  editor/             what every editor is made of
     spec.ts           what an editor is, as data (read this first)
     define.tsx        defineEditor: an editor from one description
-    RecordEditor.tsx  draws any spec
-    fields.tsx        draws a section's fields (number, text, area, choice, id, …), and Advanced
+    RecordEditor.tsx  draws any spec, from the pieces below
+    kept.ts           where an editor was when it closed, and how it opens (opening, useKeep)
+    place.ts          where the user is in a record: tab, open Others, scroll (usePlace)
+    session.tsx       the record being edited: read, edit, save, revert, leave (useSession)
+    trail.ts          ⏴ Back / Forward ⏵ between records opened from each other (useTrail)
+    halves.ts         the list half and the contents half, and which has the keys (useHalves)
+    Header.tsx        the name line: Save, Revert, ✚ New, the patch picker, the spawn line
+    Contents.tsx      the summary, tabs, Find a field and the open tab's sections
+    fields.tsx        draws a section's fields (number, text, area, choice, id, …), and Advanced;
+                      mainRow(table): row / setRow / rowCtx for the editor's main table;
+                      FactionBox
+    wizard.tsx        the one-page "✚ New …" wizard: useWizard(key, p) + <Wizard> (the id row,
+                      Cancel and ✚ Create are its; an editor gives only its fields)
+    links.tsx         ✏ into another editor: openRecord(c, "items", id); <QuestLines>, the
+                      "Starts / Ends / … objective" lines of a record's Quests section
     slots.tsx         repeated column slots as a list box (damage 1–5, stats 1–10, spells 1–5)
     settle.ts         useReading(): "still reading", so a record switches in one go
     delete.tsx        "🗑 Delete …": what goes, what stays, what blocks it
@@ -58,51 +93,79 @@ src/
     spawns.tsx        🎯 Go to (GoTo) and the 🎯 N spawns / ✚ Place one line
     order.ts          keepOrder(): a list box's lines stay put when one changes (masks, several tables)
   lists/              what's edited beside a record and saved with it
-    loot.tsx          loot lists in place (Custom │ Shared…, the shared question, Suggest,
-                      shared drop lists opened under a row); SourceHeader + useTopList, the
-                      header and loading every list box beside a record shares
+    attached.tsx      what every such list shares: its state in the editor's `side`, reading
+                      and editing it, Custom │ Shared… (SourceHeader, useTopList), the shared
+                      question, listsAttachment, what blocks Save
+    loot.tsx          loot rows (LootBox): Suggest, groups, shared drop lists opened under a row
     weapons.tsx       a creature's weapon sets (main / off / ranged, chance with several)
+    source.tsx        what the lock and the text share: Custom │ Shared…, the shared questions,
+                      setting their own aside (useSource)
+    pages.tsx         readable text in place: a row per page, its languages (PagesBox)
     lock.tsx          a lock in place ("Opened by", Change it for all / Just for)
-    gossip.tsx        a gossip menu in place (greetings, options, translations; a gameobject's
-                      or a creature's)
+    gossip/           a gossip menu in place (a gameobject's or a creature's): index.tsx
+                      (GossipBox), greetings, options, translations, shared
     trade.tsx         Sells / Teaches (own rows, a shared list, or another creature's rows)
     spells.tsx        a creature's spell list (8 slots: spell, chance, target, timing)
     ai.tsx            a creature's AI events (EventAI: when, how often, which scripts)
-  editors/
-    display.tsx       the display editor: one defineEditor
-    item.tsx          the item editor
-    gameobject.tsx    the gameobject editor (a type's settings drawn from forge's go_types)
-    creature.tsx      the creature editor
-    quest.tsx         the quest editor and its six-step New quest wizard
+  editors/            one folder per editor
+    <kind>/index.tsx  the window: one defineEditor
+    <kind>/shared.tsx what forge sends, the names, the kind's rules
+    <kind>/spec.tsx   its tabs, sections and fields, as data
+    <kind>/wizard.tsx ✚ New …
+    <kind>/<tab>.tsx  what a tab draws that isn't a plain field
+    display/          the display editor (the worked example: the smallest)
+    item/             + general, stats, contents
+    gameobject/       + interactions (a type's settings from forge's go types), loot, quests
+    creature/         + general, drops, interactions, preview
+    faction/          + reputation (starting standing), templates (how the world reacts);
+                      saved to the server's tables and the client's Faction / FactionTemplate
+    quest/            + general, startEnd, requirements, objectives, rewards, more; its
+                      wizard is the six-step New quest
   shell/              forge's own shell (not editors)
     bar.tsx           the bar at the top: Edit ▾, World ▾, Windows ▾ (Editors ⏵, Minimap,
-                      Settings…), Help ▾, where the camera is, Publish, ▶ Sandbox ▶ Live
+                      Settings…), Help ▾, where the camera is, Changes (N), ▶ ↻ ■
     status.tsx        the status bar at the bottom (and toneClass: ok / warn / amber / bad / weak)
-    settings.tsx      Settings, one window: General │ Keybinds │ Folders │ Database │ Sandbox │
-                      Servers
+    settings.tsx      Settings, one window: General │ Keybinds │ Folders │ Database │ Servers
     dbform.tsx        the database form (Settings › Database and the start menu share it)
     find.tsx          Find spawn (Ctrl/⌘+F)
-    history.tsx       History (undo / redo / unpublish) and the "can't undo that yet" question
+    changes/          Changes: index.tsx (the window, and the "can't undo that yet" question),
+                      records (the things changed, with Restore), outside (rows changed
+                      outside forge), snapshot, updates (VMaNGOS updates), shared
     addspawn.tsx      Add spawn (N)
-    servers.tsx       Settings › Servers (login server, test realm, real server, the games) and
-                      ▶ Sandbox's "restart first?" question
-    publish.tsx       Publish (what the real server doesn't have yet)
+    servers.tsx       Settings › Servers (login server, server, game)
     card.tsx          the selected spawn's card, top centre
     tool.tsx          the move / turn / place hint, above the status bar
     minimap.tsx       the minimap panel (M), top right; not a window, the world stays usable
                       (forge's overview picture of the map under sharp tiles)
     loading.tsx       the loading screen (the game's art and bar), over everything
     start.tsx         the start menu, a popup at every launch until Continue (StartMenu:
-                      the folders, the sandbox's Build / Rebuild…), and the two folders
-                      themselves (FolderFields), which Settings › Folders shows too
+                      the folders and the database), and the three folders themselves
+                      (FolderFields), which Settings › Folders shows too
   app/
     windows.ts        every window: one import per editor or shell window
     App.tsx           what's on screen
 ```
 
+## How the code is written
+
+- **Things that hold state are objects.** A service the whole page shares is a class with
+  private state and a few verbs, made once: `Bridge` (bridge.ts), `Windows`, `Prompts`
+  (kit/windows.tsx), `Toasts`, `Keyboard`, `EscStack`, `KeyOwner`, `FocusedBox`, `MenuLines`
+  (kit/keyboard/). Its verbs are exported bound (`export const { openWindow } = …`), so a
+  caller writes `openWindow("items")` and never touches the object.
+- **Two small parts they are built from:** `Signal` (something changed; `useSignal` redraws
+  on it) and `Claim` (one holder at a time; `useClaim` holds it while a component is up).
+  A new "who has this key now" or "tell me when it changes" uses these, never a new module
+  variable.
+- **What draws is a function.** Components and hooks stay functions, as React wants them;
+  a component too big to read is split into hooks that each own one thing (`RecordEditor` is
+  `useSession` + `usePlace` + `useTrail` + `useHalves` + `Header` + `Contents`).
+- **A new key rule** is one function in `kit/keyboard/keyboard.ts`'s `rules` list: it gets
+  the press and says whether it took it.
+
 ## Add a field
 
-Find the editor's spec (`editors/display.tsx`), find the section, add a line:
+Find the editor's spec (`editors/display/spec.tsx`), find the section, add a line:
 
 ```ts
 { kind: "int", col: "BloodLevel", rare: true, label: "Blood",
@@ -119,38 +182,57 @@ sent.
 
 ## Add an editor
 
-An editor is two descriptions, one on each side, and two lines to switch it on. Nothing about
-windows, keys, saving, undo or the preview is written again; `display` is the worked example.
+An editor is a kind of record described three times, each saying one thing, and three lines to
+switch it on. Nothing about windows, keys, saving, undo or the preview is written again;
+`display` is the worked example.
 
-1. **forge's side** (`src/web/<kind>.rs`): say where the data comes from and goes.
+1. **forge's side, its rows** (`src/db/kinds/<kind>.rs`): how the database worker lists,
+   reads, saves, makes and deletes one.
 
    ```rust
    pub struct Item;
-   impl Kind for Item {
-       const KEY: &'static str = "item";            // item.load, item.save, item.catalog
-       type Loaded = ItemRecord;                    // what Db hands back for one record
-       fn id(l: &Self::Loaded) -> u32 { l.entry }
-       fn record(l: &Self::Loaded) -> &Record { &l.record }
-       fn ask_catalog(db: &mut Db) { … }            // the list and the names
-       fn catalog_stamp(db: &Db) -> usize { … }     // changes when the catalog does
-       fn catalog(db: &Db) -> Value { … }
-       fn load(db: &mut Db, id: u32) { … }
-       fn take_loaded(db: &mut Db) -> Option<Result<Box<Self::Loaded>, String>> { db.item.take() }
-       fn save(db: &mut Db, before: &Self::Loaded, after: Record, args: &Value, label: String)
-           -> Result<(), String> { … }
-       fn take_saved(db: &mut Db) -> Option<bool> { db.item_saved.take() }
-       // … next id and ✚ New the same way; `extra` and `preview` are optional
+   impl RecordKind for Item {
+       const NAME: &'static str = "item";           // item.load, item.save, item.catalog
+       const PLURAL: &'static str = "items";
+       type Loaded = ItemRecord;                    // one record as read
+       type Catalog = ItemCatalog;                  // every record: the list and the names
+       type Save = Attachments;                     // what a save carries besides its rows
+       type New = NewItem;                          // what the ✚ New wizard asks for
+       fn id(l: &ItemRecord) -> u32 { l.entry }
+       fn record(l: &ItemRecord) -> &Record { &l.record }
+       fn catalog(s: &mut Session) -> Result<ItemCatalog, HistoryError> { … }
+       fn load(s: &mut Session, id: u32) -> Result<ItemRecord, HistoryError> { … }
+       fn save(s: &mut Session, before: &ItemRecord, after: &Record, with: &Attachments, label: &str)
+           -> Result<Saved, HistoryError> { … }
+       fn after_save(s: &mut Session, saved: &Saved, with: &Attachments, label: &str) { … }
+       // … next_id, add, after_add; plan_delete, delete, after_delete when it can be deleted
    }
    ```
 
-   and in `web/mod.rs`: `editor::add::<item::Item>(app);`
+   and in `db/kinds/mod.rs`: `.with::<Item>()` in `all`. The rows themselves (which tables,
+   what a save changes) are the kind's module in `src/records/`.
 
-2. **The page's side** (`src/editors/<kind>.tsx`): say what the window shows.
+2. **forge's side, what the page hears** (`src/web/<kind>.rs`): the same type, as JSON.
+
+   ```rust
+   impl Kind for Item {
+       fn catalog_json(db: &Db) -> Value { … }      // the list and the names
+       fn extra(l: &ItemRecord) -> Value { … }      // what comes with a record (optional)
+       fn to_save(before: &ItemRecord, after: &Record, args: &Value, sh: &Shared)
+           -> Result<Attachments, String> { … }     // the page's save call → Save
+       fn to_new(args: &Value, open: Option<&ItemRecord>) -> Result<NewItem, String> { … }
+       // optional: preview (a live model), finish_plan, ALSO (calls of its own)
+   }
+   ```
+
+   and in `web/mod.rs`: `editor::add::<Item>(app);`
+
+3. **The page's side** (`src/editors/<kind>/`): say what the window shows.
 
    ```ts
    export const ItemEditor = defineEditor({
      window: "items",                       // openWindow("items", { id })
-     key: "item",                           // the same KEY
+     key: "item",                           // the same NAME
      names: (catalog) => …,                 // lookups made from the catalog
      items: (n) => n.items,                 // the list on the left
      spec: (n) => ({
@@ -161,15 +243,22 @@ windows, keys, saving, undo or the preview is written again; `display` is the wo
    });
    ```
 
-   and in `app/windows.ts`: `import "../editors/item";`
+   and in `app/windows.ts`: `import "../editors/item";`, and its line in `data/targets.ts`
+   (`item: { window: "items", thing: "item" }`), so every id naming one has ✏ and "✚ New
+   item…"
 
    Optional in the spec: `onChange` (rules that follow an edit), `beforeSave` (a question
    before saving), `preview`, `wizard`, `patches` (one row per patch: a picker, and the save
    says which `row`), `canDelete` (forge's `plan_delete` / `delete`), `attachments`.
 
-   **Attachments** are what's edited beside the record and saved with it in the same history
-   entry: `listsAttachment("item")` (its loot lists, drawn by `<LootBox>`),
-   `lockAttachment("item", "lock_id")` (its lock, `<LockBox>`). Their state lives in the
+   Start it as one file; once it outgrows a screen or two it is a folder as the others are
+   (`index.tsx` the `defineEditor`, `spec.tsx` the fields, `shared.tsx`, `wizard.tsx`, a
+   file per tab with pieces of its own).
+
+   **Attachments** are what's edited beside the record and saved with it in the same
+   change: `listsAttachment("item")` (`lists/attached.tsx`: its loot lists, drawn by `<LootBox>`),
+   `lockAttachment("item", "lock_id")` (its lock, `<LockBox>`), `pagesAttachment("item",
+   "page_text")` (its readable text, `<PagesBox>`). Their state lives in the
    editor's `c.side` (cleared when the record is read again); they add to "unsaved", to what
    blocks Save, and to the save call. A gameobject's or creature's lists use the same boxes
    with their own `me` and columns; forge's side is `src/web/lists.rs` (`to_saves`) and
@@ -179,14 +268,15 @@ windows, keys, saving, undo or the preview is written again; `display` is the wo
 Everything else comes with it: the searchable list, the header with Save / Revert / ✚ New, the
 summary, tabs, Find a field, Other, Advanced, the unsaved-changes question, Ctrl/⌘+Z, the
 re-read after an undo, the loading cover, the live preview. **A fix to any of those belongs in
-`kit/`, `editor/` or `src/web/editor.rs`, never in one editor's file**, so every editor gets it.
+`kit/`, `editor/`, `src/web/editor.rs` or `src/db/kind.rs`, never in one editor's files**, so
+every editor gets it.
 
 ## Talking to forge
 
 Calls every editor can use: `list.load {kind, id}`, `list.index {kind}`, `list.name`,
 `loot.suggest {item, rank, grouped}`, `lock.load {id}`, `app.zone` (the camera's zone), `quest.drops {items}`, `spawn.count|goto|place {kind, entry}` (`spec.spawns` draws the
 🎯 / ✚ Place one buttons). Topics: `names.dbc`, `names.quests`, `names.creatures`,
-`names.items`, `names.factions`, `names.go_displays`, `lock.catalog`, `list.names` (hooks in
+`names.items`, `names.factions` (`[template, name, reaction, colour, faction]`), `names.go_displays`, `lock.catalog`, `list.names` (hooks in
 `data/names.ts`).
 
 ```ts
@@ -222,7 +312,7 @@ helpers in `data/record.ts` rather than touching them by hand.
   forge's Undo (Shift: Redo). In an editor with unsaved changes the first press reverts them
   (a toast says so); the next one undoes the last saved change.
 - The keyboard belongs to the page while a window is open, a box is typed in or a bar menu
-  is open, and to the world otherwise (`countWindow`, `useKeys`, the "keys" message). forge lets go of every held key at
+  is open, and to the world otherwise (`useWorldModal`, `useKeys`, the "keys" message). forge lets go of every held key at
   each hand-over, and the page keeps keys it doesn't use from reaching the world.
 - The dimming behind a window starts under the bar and ends over the status bar
   (`--menu-h`, `--status-h` in `kit.css`).
@@ -235,7 +325,8 @@ helpers in `data/record.ts` rather than touching them by hand.
   wide is cut at the edge. A row is picked by clicking it anywhere that isn't a field;
   Shift+click picks a range, ⌘/Ctrl+click adds or drops one, and - removes every picked row
   (`onRemove` gets their indexes, highest first).
-- Switching records dims the editor at once with "Loading…" (no bar) until the record and
+- Switching records holds clicks at once, and past 0.5 s dims the editor with "Loading…",
+  until the record and
   every part that reads something of its own (`useReading`: lists, the lock, a weapon's DPS)
   are in. Anything new that fetches after the record arrives should call `useReading` while
   it waits.

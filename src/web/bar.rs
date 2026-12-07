@@ -2,25 +2,25 @@
 //! `tool.tsx`): forge keeps their topics current and answers the bar's calls. The page draws
 //! them; nothing here draws.
 //!
-//! - topic `bar`: what the bar's buttons and menus show (the sandbox, the selection, what is
-//!   shown in the world, saved places, the map, ▶ Sandbox / ▶ Live, the unpublished count);
+//! - topic `bar`: what the bar's buttons and menus show (the database, the selection, what is
+//!   shown in the world, saved places, the map, ▶ Play, how many records the changes folder holds
+//!   and how many rows wait for a decision);
 //! - topic `status`: the status bar's pieces, each `[text, tone, hover]`, refreshed a few
 //!   times a second;
 //! - topic `tool`: the move / turn / place hint while the tool is busy, else null;
 //! - calls `bar.show {key, on}`, `bar.city {i}`, `bar.saved {i}`, `bar.unsave {i}`,
-//!   `bar.save {name}`, `bar.go {text}` (a typed position: x y z [map]), `bar.snap`, `bar.delete`,
-//!   `bar.play`, `bar.live`, `bar.pending` (count what isn't published yet), `bar.where`
-//!   (the map card's values).
+//!   `bar.save {name}`, `bar.go {text}` (a typed position: x y z \[map\]), `bar.snap`, `bar.delete`,
+//!   `bar.play`, `bar.where` (the map card's values).
 
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use crate::camera::CameraSpeed;
-use crate::config::{Bookmark, ForgeConfig};
-use crate::db::{Db, DbState, SandboxState};
-use crate::nav::{MapList, NavReadout, Teleport, TeleportView, CITIES};
-use crate::play::{Play, PlayState};
-use crate::spawns::{SpawnFilter, SpawnStore};
+use crate::world::camera::CameraSpeed;
+use crate::startup::config::{Bookmark, ForgeConfig};
+use crate::db::{Db, DbState};
+use crate::world::nav::{MapList, NavReadout, Teleport, TeleportView, CITIES};
+use crate::servers::play::{Play, PlayState};
+use crate::world::spawns::{SpawnFilter, SpawnStore};
 
 use super::{Topics, WebMsgs, WebOut};
 
@@ -34,42 +34,48 @@ pub struct WebBar {
     fps: f32,
     /// When the status bar was last worked out (seconds of real time).
     status_at: f64,
-    /// The history's counter when the unpublished count was last asked for: the count is
-    /// shown only while nothing has changed since.
-    pending_gen: Option<u64>,
 }
 
 /// The servers and games forge runs.
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct Servers<'w> {
-    pub realm: ResMut<'w, crate::testrealm::TestRealm>,
-    pub realmd: ResMut<'w, crate::realmd::Realmd>,
+    pub realmd: ResMut<'w, crate::servers::realmd::Realmd>,
     pub play: ResMut<'w, Play>,
-    pub live: ResMut<'w, crate::live::Live>,
 }
 
-fn map_name(maps: &MapList, id: u32) -> String {
+pub(crate) fn map_name(maps: &MapList, id: u32) -> String {
     maps.0.iter().find(|(m, _)| *m == id).map(|(_, n)| n.clone()).unwrap_or_else(|| format!("map {id}"))
 }
 
-fn play_json(state: &PlayState) -> Value {
-    match state {
-        PlayState::Idle => json!({ "state": "idle" }),
-        PlayState::Waiting => json!({ "state": "waiting" }),
-        PlayState::Running => json!({ "state": "running" }),
-        PlayState::Failed(e) => json!({ "state": "failed", "error": e }),
-    }
+/// ▶ Play, Restart and Stop: the game's state, which buttons work, and whether the server
+/// has yet to read forge's latest changes (Restart turns yellow).
+fn play_json(servers: &Servers, db: &Db) -> Value {
+    let play = &servers.play;
+    let (state, error) = match &play.state {
+        PlayState::Idle => ("idle", None),
+        PlayState::Waiting => ("waiting", None),
+        PlayState::Running => ("running", None),
+        PlayState::Failed(e) => ("failed", Some(e.clone())),
+    };
+    json!({
+        "state": state,
+        "error": error,
+        "playing": play.playing(),
+        "restart": play.can_restart(),
+        "stop": play.can_restart() || servers.realmd.ours(),
+        "stale": play.stale(db),
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn drive(
     mut bar: ResMut<WebBar>,
-    mut db: ResMut<Db>,
+    db: Res<Db>,
     mut cfg: ResMut<ForgeConfig>,
     mut filter: ResMut<SpawnFilter>,
     mut servers: Servers,
     (store, nav, maps, speed): (Res<SpawnStore>, Res<NavReadout>, Res<MapList>, Option<Res<CameraSpeed>>),
-    (mut tool, mode): (ResMut<crate::spawn_edit::SpawnEdit>, Res<crate::mode::WorldMode>),
+    (mut tool, mode): (ResMut<crate::world::spawn_edit::SpawnEdit>, Res<crate::world::mode::WorldMode>),
     time: Res<Time<Real>>,
     msgs: Res<WebMsgs>,
     mut out: ResMut<WebOut>,
@@ -84,10 +90,10 @@ pub fn drive(
 
     for c in msgs.calls("bar.") {
         let index = c.args["i"].as_u64().unwrap_or(u64::MAX) as usize;
-        let ready = db.sandbox_ready();
+        let ready = db.is_connected();
         let needs_spawn = || match store.selected_spawn() {
-            _ if !ready => Err(crate::editing::NEEDS_SANDBOX.to_string()),
-            _ if !mode.spawns() => Err(crate::mode::NEEDS_SPAWN_EDIT.to_string()),
+            _ if !ready => Err(crate::world::editing::NEEDS_DATABASE.to_string()),
+            _ if !mode.spawns() => Err(crate::world::mode::NEEDS_SPAWN_EDIT.to_string()),
             None => Err("Select a spawn first.".to_string()),
             Some(s) => Ok(s),
         };
@@ -134,7 +140,7 @@ pub fn drive(
                 });
                 cfg.save().map(|()| json!(format!("Saved {name}."))).map_err(|e| format!("Couldn't save: {e}"))
             }
-            "bar.go" => match crate::nav::parse_go(c.args["text"].as_str().unwrap_or("")) {
+            "bar.go" => match crate::world::nav::parse_go(c.args["text"].as_str().unwrap_or("")) {
                 Some((pos, map)) => {
                     teleport.write(Teleport { map: map.or(nav.map).unwrap_or(0), pos, view: TeleportView::At });
                     Ok(Value::Null)
@@ -143,32 +149,30 @@ pub fn drive(
             },
             "bar.snap" => needs_spawn().and_then(|_| {
                 if tool.busy() {
-                    return Err("Finish the move first (click to drop, Esc to put back).".into());
+                    return Err("Finish the move first (click to drop, Esc to cancel).".into());
                 }
-                tool.request(crate::spawn_edit::Tool::Snap);
+                tool.request(crate::world::spawn_edit::Tool::Snap);
                 Ok(Value::Null)
             }),
             "bar.delete" => needs_spawn().map(|s| {
-                crate::editing::delete_one(&db, s);
+                crate::world::editing::delete_one(&db, s);
                 Value::Null
             }),
-            "bar.play" if !ready => Err(crate::editing::NEEDS_SANDBOX.to_string()),
+            "bar.play" if !ready => Err(crate::world::editing::NEEDS_DATABASE.to_string()),
             "bar.play" => {
-                let Servers { realm, realmd, play, .. } = &mut servers;
-                play.press(realm, realmd, &mut db);
+                let Servers { realmd, play } = &mut servers;
+                play.press(realmd, &cfg);
                 Ok(Value::Null)
             }
-            "bar.live" => {
-                let Servers { realmd, play, live, .. } = &mut servers;
-                live.press(play, realmd);
+            "bar.restart" if !ready => Err(crate::world::editing::NEEDS_DATABASE.to_string()),
+            "bar.restart" => {
+                let Servers { realmd, play } = &mut servers;
+                play.restart(realmd, &cfg);
                 Ok(Value::Null)
             }
-            // How many changes the real server doesn't have yet (the Publish button's count).
-            "bar.pending" => {
-                if ready && bar.pending_gen != Some(db.history_gen) {
-                    bar.pending_gen = Some(db.history_gen);
-                    db.check_publish();
-                }
+            "bar.stop" => {
+                let Servers { realmd, play } = &mut servers;
+                play.stop_all(realmd);
                 Ok(Value::Null)
             }
             "bar.where" => {
@@ -187,10 +191,6 @@ pub fn drive(
     }
 
     // ── The bar ──
-    let pending = match (&db.pending, bar.pending_gen == Some(db.history_gen)) {
-        (Some(Ok(p)), true) => Some(p.records.len()),
-        _ => None,
-    };
     let saved: Vec<Value> = cfg
         .config
         .viewer
@@ -199,7 +199,7 @@ pub fn drive(
         .map(|b| json!([b.name, format!("{} · {:.2} {:.2} {:.2}", map_name(&maps, b.map), b.position[0], b.position[1], b.position[2])]))
         .collect();
     let value = json!({
-        "sandbox": db.sandbox_ready(),
+        "ready": db.is_connected(),
         "selected": store.selected_spawn().is_some(),
         "tool_busy": tool.busy(),
         "show": {
@@ -211,9 +211,9 @@ pub fn drive(
         "saved": saved,
         "zone": nav.zone,
         "map": nav.map.map(|m| map_name(&maps, m)),
-        "play": play_json(&servers.play.state),
-        "live": play_json(&servers.live.state),
-        "pending": pending,
+        "play": play_json(&servers, &db),
+        "changes": db.changes.iter().map(|r| r.changes.len()).sum::<usize>(),
+        "clashes": db.clashes.len() + db.outside.total,
     });
     bar.topics.set(&mut out, "bar", value);
 
@@ -234,15 +234,16 @@ pub fn drive(
         DbState::Connected { server, .. } => piece(&format!("Database: {server}"), "ok", ""),
         DbState::Failed(e) => piece("Database: error", "bad", e),
     }];
-    match &db.sandbox {
-        SandboxState::Ready { .. } => left.push(piece("Sandbox", "ok", "forge reads and edits the sandbox, never the real server")),
-        SandboxState::Building => left.push(piece("Building the sandbox…", "warn", "")),
-        SandboxState::Missing => left.push(piece("No sandbox", "bad", "The sandbox's databases are gone: Settings › Sandbox rebuilds them")),
-        SandboxState::Unknown => {}
+    let n = db.clashes.len() + db.outside.total;
+    if n > 0 {
+        left.push(piece(
+            &format!("{n} row{} changed outside forge", if n == 1 { "" } else { "s" }),
+            "amber",
+            "Changes shows them: keep or discard each",
+        ));
     }
-    left.extend(crate::realmd::status(&servers.realmd).map(|(t, tone)| piece(t, tone, "")));
-    left.extend(crate::testrealm::status(&servers.realm).map(|(t, tone)| piece(&t, tone, "")));
-    left.extend(crate::live::status(&servers.live).map(|(t, tone)| piece(t, tone, "")));
+    left.extend(crate::servers::realmd::status(&servers.realmd).map(|(t, tone)| piece(t, tone, "")));
+    left.extend(crate::servers::play::status(&servers.play, &db).map(|(t, tone)| piece(t, tone, "")));
     let (have, want) = nav.tiles_resident;
     let right = vec![
         match store.loading {

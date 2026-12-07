@@ -1,4 +1,4 @@
-// The line along the bottom: the database, the sandbox and the servers at the left; this
+// The line along the bottom: the database and the servers at the left; this
 // map's spawns, how much of the world is loaded, the camera's speed and the frame rate at the
 // right. forge works the pieces out (topic "status": each `[text, tone, hover]`).
 

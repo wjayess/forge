@@ -1,4 +1,4 @@
-// Quest rewards as Blizzard set them (Jacob's design: copy Blizzard's process; the same rules
+// Quest rewards as Blizzard set them (design: copy Blizzard's process; the same rules
 // as src/quest_rewards.rs, on the tables forge sends in quest.catalog).
 //
 // Blizzard's quest XP is one of 7 steps of a per-level amount (10, 25, 50, 75, 100, 125, 150%):

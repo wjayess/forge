@@ -6,8 +6,12 @@
 //
 // forge calls window.forge.receive(msg). Outside forge (`npm run dev` in a browser) the mock
 // in mock.ts answers instead, so the UI can be worked on without forge running.
+//
+// `Bridge` is the one object behind all three: the calls waiting for their answer, each
+// topic's last value and who watches it, and who hears which plain message.
 
 import { useEffect, useState } from "react";
+import { Signal } from "./kit/signal";
 
 export type Msg = { t: string; [k: string]: unknown };
 
@@ -22,136 +26,148 @@ declare global {
   }
 }
 
-let outside: ((m: Msg, receive: (m: Msg) => void) => void) | null = null;
+type Handler = (m: any) => void;
 
-export function send(m: Msg) {
-  if (window.ipc) window.ipc.postMessage(JSON.stringify(m));
-  else outside?.(m, receive);
+class Bridge {
+  /** Outside forge: what answers instead (the mock). */
+  private outside: ((m: Msg, receive: (m: Msg) => void) => void) | null = null;
+  /** The calls waiting for their answer, by id. */
+  private readonly waiting = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void }>();
+  private nextId = 1;
+  /** Each topic's last value (kept while nobody watches: the next watcher shows it at once). */
+  private readonly values = new Map<string, unknown>();
+  private readonly topics = new Map<string, Signal>();
+  private readonly handlers = new Map<string, Set<Handler>>();
+
+  /** Whether the page runs inside forge (else in a browser, with the mock). */
+  get inForge(): boolean {
+    return !!window.ipc;
+  }
+
+  /** A message to forge, no answer. */
+  readonly send = (m: Msg) => {
+    if (window.ipc) window.ipc.postMessage(JSON.stringify(m));
+    else this.outside?.(m, this.receive);
+  };
+
+  /** A question to forge; resolves with its answer (or fails with its error). */
+  readonly call = <T = unknown>(fn: string, args: object = {}): Promise<T> => {
+    const id = this.nextId++;
+    return new Promise<T>((ok, fail) => {
+      this.waiting.set(id, { ok, fail });
+      this.send({ t: "call", id, fn, args });
+    });
+  };
+
+  /** Calls `h` with every plain message of kind `t` forge sends; returns the letting go. */
+  readonly on = (t: string, h: Handler): (() => void) => {
+    let set = this.handlers.get(t);
+    if (!set) this.handlers.set(t, (set = new Set()));
+    set.add(h);
+    return () => set!.delete(h);
+  };
+
+  /** A topic's last value. */
+  value<T>(topic: string): T | undefined {
+    return this.values.get(topic) as T | undefined;
+  }
+
+  /** Calls `fn` whenever `topic` gets a new value; returns the letting go. forge is told
+   *  when someone starts watching a topic ("sub") and when no one does any more ("unsub"). */
+  watch(topic: string, fn: () => void): () => void {
+    let signal = this.topics.get(topic);
+    if (!signal) this.topics.set(topic, (signal = new Signal()));
+    const first = !signal.watched;
+    const stop = signal.watch(fn);
+    if (first) this.send({ t: "sub", topic });
+    return () => {
+      stop();
+      // forge sends the current value again when it's told someone watches.
+      if (!signal!.watched) this.send({ t: "unsub", topic });
+    };
+  }
+
+  /** What forge sent: a call's answer, a topic's new value, or a plain message. */
+  private readonly receive = (m: Msg) => {
+    if (m.t === "reply") {
+      const w = this.waiting.get(m.id as number);
+      this.waiting.delete(m.id as number);
+      if (m.ok) w?.ok(m.value);
+      else w?.fail(new Error(String(m.error)));
+    } else if (m.t === "push") {
+      this.values.set(m.topic as string, m.value);
+      this.topics.get(m.topic as string)?.tell();
+    } else {
+      this.handlers.get(m.t)?.forEach((h) => h(m));
+    }
+  };
+
+  /** Once, as the page starts: forge's messages come in from now (those it sent before are
+   *  taken first), and it is told the page is ready. */
+  readonly start = async () => {
+    if (!window.ipc) this.outside = (await import("./mock")).mock;
+    const queued = window.__forgeQueue ?? [];
+    window.forge = { receive: this.receive };
+    window.__forgeQueue = [];
+    queued.forEach(this.receive);
+    this.send({ t: "ready" });
+    this.watchHits();
+  };
+
+  /** Where the page is UI: every element marked data-hit takes clicks; elsewhere they fall
+   *  through to the world. Measured each frame, sent when they change. */
+  private watchHits() {
+    let last = "";
+    const tick = () => {
+      const rects: number[][] = [];
+      document.querySelectorAll<HTMLElement>("[data-hit]").forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) rects.push([r.x, r.y, r.width, r.height].map(Math.round));
+      });
+      const s = JSON.stringify(rects);
+      if (s !== last) {
+        last = s;
+        this.send({ t: "hits", rects });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
 }
 
-// ── Calls ───────────────────────────────────────────────────────────────────────────────
+const bridge = new Bridge();
+export const { send, call, on, start: startBridge } = bridge;
 
-let nextId = 1;
-const waiting = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void }>();
-
-export function call<T = unknown>(fn: string, args: object = {}): Promise<T> {
-  const id = nextId++;
-  return new Promise<T>((ok, fail) => {
-    waiting.set(id, { ok, fail });
-    send({ t: "call", id, fn, args });
-  });
-}
-
-// ── Topics ──────────────────────────────────────────────────────────────────────────────
-
-const values = new Map<string, unknown>();
-const watchers = new Map<string, Set<() => void>>();
-
-/** A topic's current value (undefined until forge first sends it). */
-export function topic<T>(name: string): T | undefined {
-  return values.get(name) as T | undefined;
-}
-
-/** Follow a topic: forge is told someone is watching ("sub") and when no one is ("unsub"). */
+/** Follow a topic: the component is drawn again whenever forge sends a new value. */
 export function useTopic<T>(name: string): T | undefined {
   const [, bump] = useState(0);
-  useEffect(() => {
-    let set = watchers.get(name);
-    if (!set) watchers.set(name, (set = new Set()));
-    const f = () => bump((n) => n + 1);
-    set.add(f);
-    if (set.size === 1) send({ t: "sub", topic: name });
-    return () => {
-      set!.delete(f);
-      // The last value is kept: the next watcher shows it at once, and forge sends the
-      // current one again when it's told someone watches.
-      if (set!.size === 0) send({ t: "unsub", topic: name });
-    };
-  }, [name]);
-  return values.get(name) as T | undefined;
+  useEffect(() => bridge.watch(name, () => bump((n) => n + 1)), [name]);
+  return bridge.value<T>(name);
 }
 
 // ── The clipboard ───────────────────────────────────────────────────────────────────────
 
 // Through forge: the web view has no Edit menu, so its own copy and paste don't work there.
 export function copyText(text: string) {
-  if (window.ipc) void call("clipboard.write", { text }).catch(() => {});
+  if (bridge.inForge) void call("clipboard.write", { text }).catch(() => {});
   else void navigator.clipboard?.writeText(text).catch(() => {});
 }
 
 export async function pastedText(): Promise<string> {
   try {
-    return window.ipc ? ((await call<string | null>("clipboard.read")) ?? "") : await navigator.clipboard.readText();
+    return bridge.inForge ? ((await call<string | null>("clipboard.read")) ?? "") : await navigator.clipboard.readText();
   } catch {
     return "";
   }
 }
 
-// ── Plain messages from forge ───────────────────────────────────────────────────────────
-
-type Handler = (m: any) => void;
-const handlers = new Map<string, Set<Handler>>();
-
-export function on(t: string, h: Handler): () => void {
-  let set = handlers.get(t);
-  if (!set) handlers.set(t, (set = new Set()));
-  set.add(h);
-  return () => set!.delete(h);
-}
-
-function receive(m: Msg) {
-  if (m.t === "reply") {
-    const w = waiting.get(m.id as number);
-    waiting.delete(m.id as number);
-    if (m.ok) w?.ok(m.value);
-    else w?.fail(new Error(String(m.error)));
-  } else if (m.t === "push") {
-    values.set(m.topic as string, m.value);
-    watchers.get(m.topic as string)?.forEach((f) => f());
-  } else {
-    handlers.get(m.t)?.forEach((h) => h(m));
-  }
-}
-
-export async function startBridge() {
-  if (!window.ipc) outside = (await import("./mock")).mock;
-  const queued = window.__forgeQueue ?? [];
-  window.forge = { receive };
-  window.__forgeQueue = [];
-  queued.forEach(receive);
-  send({ t: "ready" });
-  watchHits();
-}
-
-// Where the page is UI: every element marked data-hit takes clicks; elsewhere they fall
-// through to the world. Measured each frame, sent when they change.
-function watchHits() {
-  let last = "";
-  const tick = () => {
-    const rects: number[][] = [];
-    document.querySelectorAll<HTMLElement>("[data-hit]").forEach((el) => {
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) rects.push([r.x, r.y, r.width, r.height].map(Math.round));
-    });
-    const s = JSON.stringify(rects);
-    if (s !== last) {
-      last = s;
-      send({ t: "hits", rects });
-    }
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-}
-
 /** What forge says about itself (topic "app"). */
 export type AppState = {
   connected: boolean;
-  /** The sandbox exists: saving works. */
-  sandbox: boolean;
   /** Counts history changes (saves, undo, redo): editors re-read their record when it moves. */
   history: number;
   /** The spawn selected in the world. */
-  selection: { kind: "creature" | "gameobject"; entry: number; guid: number; name: string; display: number } | null;
+  selection: { kind: "creature" | "gameobject"; entry: number; guid: number; name: string; display: number; faction: number } | null;
 };
 
-export const NEEDS_SANDBOX = "The sandbox isn't ready (Settings › Sandbox)";
+export const NEEDS_DATABASE = "The database isn't connected (Settings › Database)";
