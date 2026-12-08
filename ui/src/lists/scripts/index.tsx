@@ -132,16 +132,13 @@ export function ScriptBox(p: {
   /** Forget new script `id` (never saved). */
   const drop = (id: number) => update(c, (x) => ({ ...x, scripts: Object.fromEntries(Object.entries(x.scripts).filter(([k]) => k !== keyOf(table, id))) }));
 
-  /** A copy of `from` under a new id, with its steps and the texts they show; the record
-   *  points at it (null: the record refused). */
+  /** A copy of `from` under a new id, with its steps; the record points at it (null: the
+   *  record refused). */
   const copy = async (from: Script): Promise<Script | null> => {
     const fresh = await newScript(c, table, 0);
     const edit = structuredClone(from.edit);
     for (const r of rowsMut(edit, table)) setInt(r, "id", fresh.id);
-    // The texts are there already (the shared script shows them): read as they are.
-    const read = structuredClone(fresh.read);
-    for (const part of from.read.parts) if (part.table !== table) rowsMut(read, part.table).push(...structuredClone(part.rows));
-    const out: Script = { ...fresh, read, edit, elsewhere: new Map([...from.elsewhere].map(([b, n]) => [b, n + 1])) };
+    const out: Script = { ...fresh, edit };
     update(c, (x) => ({ ...x, scripts: { ...x.scripts, [keyOf(table, fresh.id)]: out } }));
     if ((await p.setColumn(fresh.id)) !== false) return out;
     drop(fresh.id);
@@ -248,7 +245,8 @@ export function ScriptBox(p: {
 
   return (
     <StepsBox
-      c={c}
+      // Another script (Shared…, Custom) opens on its first step.
+      key={s?.id ?? 0}
       table={table}
       s={s ?? null}
       reading={want}

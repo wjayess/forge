@@ -1,7 +1,11 @@
 //! Broadcast texts (`broadcast_text`, translations in `locales_broadcast_text`): the words
 //! creatures say and show. One text can be shown from many places: an npc_text greeting, a
-//! gossip option, a script's Say step. An editor that changes a text's words says how many
-//! other places show it ([`elsewhere`]), so it can offer a copy of its own.
+//! gossip option, a script's Say step. Here: how many places show a text ([`uses`],
+//! [`elsewhere`]: a gossip greeting's words changed in place offer a copy of its own), every
+//! text's words for picking one ([`index`]: a Say step's lines) and the next free id.
+//! [`text`] is one text as the Texts editor edits it.
+
+pub mod text;
 
 use std::collections::HashMap;
 
@@ -13,6 +17,10 @@ use crate::records::record::{self, Record};
 
 pub const TABLE: &str = "broadcast_text";
 pub const LOCALES: &str = "locales_broadcast_text";
+
+/// How a text is said (`chat_type`; a Say step's "how" overrides it unless 0).
+pub const CHAT_TYPES: &[(u32, &str)] =
+    &[(0, "Say"), (1, "Yell"), (2, "Emote"), (3, "Boss emote"), (4, "Whisper"), (5, "Boss whisper"), (6, "Zone yell"), (7, "Zone emote")];
 
 /// The columns of an npc_text row that name broadcast texts.
 fn npc_text_slots() -> impl Iterator<Item = String> {
@@ -101,6 +109,28 @@ pub fn elsewhere(conn: &mut Conn, world: &str, rec: &Record, ids: &[u32]) -> Res
     }
     all.retain(|_, n| *n > 0);
     Ok(all)
+}
+
+/// A text in a list: its id, its words (the male ones, else the female; on one line) and how
+/// it is said (`chat_type`).
+#[derive(Clone, Debug)]
+pub struct TextSummary {
+    pub id: u32,
+    pub words: String,
+    pub chat_type: u8,
+}
+
+/// Every text, for picking one (a Say step's lines) and the Texts editor's list.
+pub fn index(conn: &mut Conn, world: &str) -> Result<Vec<TextSummary>, HistoryError> {
+    let all: Vec<(u32, Option<String>, Option<String>, u8)> =
+        conn.query(format!("SELECT `entry`, `male_text`, `female_text`, `chat_type` FROM {}.{} ORDER BY `entry`", q(world), q(TABLE)))?;
+    Ok(all
+        .into_iter()
+        .map(|(id, male, female, chat_type)| {
+            let words = male.filter(|m| !m.is_empty()).or(female).unwrap_or_default();
+            TextSummary { id, words: words.replace(['\r', '\n'], " "), chat_type }
+        })
+        .collect())
 }
 
 /// The id a new broadcast text gets.

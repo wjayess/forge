@@ -1,7 +1,7 @@
 // The boxes values are typed or picked in. Each takes a value and tells you the new one;
 // none of them knows about records (editor/fields.tsx connects them to columns).
 
-import { KeyboardEvent, RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardEvent, RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Copy, Cut, EditMark, Popover } from "./basics";
 import { choiceKeys, PLAIN } from "./keyboard";
 import { openProps, Target, useOpener } from "./opener";
@@ -119,15 +119,31 @@ function leaveOnEnter(e: KeyboardEvent<HTMLInputElement>) {
   }
 }
 
-/** Text of several lines (greetings, quest texts), the section's full width, as tall as
- *  what's in it (at least `rows`). */
+/** Text of several lines (greetings, quest texts, what a creature says), the section's full
+ *  width, as tall as what's in it as it wraps at that width (at least `rows`). */
 export function TextArea(props: { value: string; onChange: (v: string) => void; rows?: number; placeholder?: string }) {
-  const lines = props.value.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 90)), 0);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // Grow to the text: again whenever it changes or the box gets wider or narrower.
+  useLayoutEffect(() => {
+    const t = ref.current;
+    if (!t) return;
+    let width = -1;
+    const fit = () => {
+      width = t.clientWidth;
+      t.style.height = "auto";
+      t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`;
+    };
+    fit();
+    const watch = new ResizeObserver(() => t.clientWidth !== width && fit());
+    watch.observe(t);
+    return () => watch.disconnect();
+  }, [props.value]);
   return (
     <textarea
       {...PLAIN}
+      ref={ref}
       className="box area"
-      rows={Math.max(props.rows ?? 2, lines)}
+      rows={props.rows ?? 2}
       value={props.value}
       placeholder={props.placeholder}
       onChange={(e) => props.onChange(e.target.value)}

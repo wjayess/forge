@@ -6,7 +6,9 @@
 //! - `script.free {table, prefer, avoid}` → an id for a new script (`prefer` when free, never
 //!   one of `avoid`: ids already handed out for this save);
 //! - `script.index {table}` → `[[id, steps, note, users, first user]]`, for "Shared…";
-//! - `script.commands` → what each step can do ([`commands::catalog_json`]) and the tables.
+//! - `script.commands` → what each step can do ([`commands::catalog_json`]) and the tables;
+//! - `script.texts` → `[[id, words, chat type]]`: every broadcast text, for a Say step's
+//!   lines (and its name: "Yell").
 //!
 //! A record's save carries the scripts edited beside it as `scripts: [{table, id, before,
 //! after}]` ([`scripts_save`]).
@@ -25,16 +27,13 @@ fn user_json(u: &User) -> Value {
     json!([u.kind, u.id, u.text])
 }
 
-/// A script as the page reads it: its table, id, rows, who runs it, how many places outside
-/// it show each of its words, and the id a new text gets.
+/// A script as the page reads it: its table, id, rows and who runs it.
 pub fn script_json(s: &ScriptRecord) -> Value {
     json!({
         "table": s.key.table.table,
         "id": s.key.id,
         "record": wire::record(&s.record),
         "users": s.users.iter().map(user_json).collect::<Vec<_>>(),
-        "elsewhere": s.texts_elsewhere.iter().map(|(b, n)| json!([b, n])).collect::<Vec<_>>(),
-        "next_broadcast": s.next_broadcast,
     })
 }
 
@@ -83,6 +82,12 @@ pub fn drive(mut db: ResMut<Db>, msgs: Res<WebMsgs>, mut out: ResMut<WebOut>) {
             Err(e) => out.reply(c.id, Err(e)),
         }
     }
+    for c in msgs.calls("script.texts") {
+        db.answer(c.id, |s| {
+            let all = s.broadcast_texts().map_err(|e| format!("Reading the texts: {e}"))?;
+            Ok(Value::Array(all.into_iter().map(|t| json!([t.id, t.words, t.chat_type])).collect()))
+        });
+    }
     for c in msgs.calls("script.commands") {
         let mut all = commands::catalog_json();
         all["tables"] = tables_json();
@@ -107,7 +112,7 @@ pub fn scripts_save(args: &Value) -> Result<Vec<ScriptSave>, String> {
 }
 
 impl Kind for Script {
-    const ALSO: &'static [&'static str] = &["read", "free", "index", "commands"];
+    const ALSO: &'static [&'static str] = &["read", "free", "index", "commands", "texts"];
 
     fn extra(s: &ScriptRecord) -> Value {
         script_json(s)

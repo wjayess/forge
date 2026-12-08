@@ -1,8 +1,9 @@
 // How an editor's content is laid out: sections of labelled rows, rarely used rows under a
-// collapsed Other, and tabs with "Find a field". (List boxes are listbox.tsx, the record
+// collapsed Other, tabs with "Find a field", and bringing a part just opened into view.
+// (List boxes are listbox.tsx, the record
 // list on the left recordlist.tsx.)
 
-import { ReactNode, useMemo, useRef, useState } from "react";
+import { ReactNode, RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { Cut, Help, Popover } from "./basics";
 import { SearchBox } from "./boxes";
 
@@ -29,6 +30,17 @@ export function FieldRow(props: { name: string; help?: string; children: ReactNo
         <div className="value">{props.children}</div>
         {props.under && <div className="value under">{props.under}</div>}
       </div>
+    </div>
+  );
+}
+
+/** A field too wide for the value column (long text, a list of lines): its name and ? above
+ *  it, the value the section's full width. */
+export function FieldBlock(props: { name: string; help?: string; children: ReactNode }) {
+  return (
+    <div className="grid-block" data-field={props.name}>
+      <Label name={props.name} help={props.help} />
+      {props.children}
     </div>
   );
 }
@@ -153,4 +165,25 @@ export function Tabs(props: {
       )}
     </div>
   );
+}
+
+// ── Bringing into view ──────────────────────────────────────────────────────────────────────────
+
+/** While `key` names something opened (not null), scroll `ref`'s element to the top of its
+ *  scrolling parent, at once, and keep it there for its first second while it grows (its
+ *  contents are read after it opens). A new key does it again. */
+export function useScrollTo(ref: RefObject<HTMLElement | null>, key: string | null) {
+  useEffect(() => {
+    const el = ref.current;
+    if (key === null || !el) return;
+    const bring = () => el.scrollIntoView({ block: "start" });
+    bring();
+    const grows = new ResizeObserver(bring);
+    grows.observe(el);
+    const done = setTimeout(() => grows.disconnect(), 1000);
+    return () => {
+      clearTimeout(done);
+      grows.disconnect();
+    };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 }

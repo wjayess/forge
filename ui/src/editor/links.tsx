@@ -4,6 +4,7 @@
 //   openRecord(c, "quests", 176, { fresh: true })   …on the quest's first tab, even if it
 //                                                 was open on another before
 //   <QuestLines lines={…} quests={st.quests} c={c} empty="No quest starts or ends it." />
+//   <UserLines users={c.loaded.users} c={c} empty="Nothing runs it." />
 //
 // It goes through the open editor's unsaved-changes question (c.leaveTo), so nothing typed is
 // lost by following a link.
@@ -14,7 +15,7 @@ import { openWindow } from "../kit/windows";
 import type { Lookup } from "../kit/boxes";
 
 /** The editor windows a record can be opened in (their names in app/windows.ts). */
-export type EditorWindow = "creatures" | "gameobjects" | "items" | "quests" | "displays";
+export type EditorWindow = "creatures" | "gameobjects" | "items" | "quests" | "displays" | "factions" | "scripts" | "texts";
 
 /** Open record `id` in another editor, once this one may be left. `props` go to that editor
  *  with the id (`fresh`: start on its first tab; the display editor's `from`). */
@@ -50,6 +51,28 @@ export function QuestLines(p: { lines: QuestLine[]; quests: Lookup; c: { leaveTo
               <Copy text={String(quest)} />
             </span>
           </FieldRow>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The editor each kind of user forge names opens in ("script": a script's packed key). */
+const USER_OPENS: Record<string, EditorWindow> = { creature: "creatures", quest: "quests", object: "gameobjects", item: "items", script: "scripts" };
+
+/** What uses a record, a line each as forge words it ([kind, id, line]), with ✏ where an
+ *  editor opens it (a kind it doesn't know is only named). */
+export function UserLines(p: { users: [string, number, string][]; c: { leaveTo(then: () => void): void }; empty: string }) {
+  if (p.users.length === 0) return <span className="weak">{p.empty}</span>;
+  return (
+    <div className="col">
+      {p.users.map(([kind, id, line], i) => {
+        const opens = USER_OPENS[kind];
+        return (
+          <span className="row" key={i}>
+            <span>{line}</span>
+            {opens && <EditMark hover={`Open it in the ${kind} editor`} onClick={() => openRecord(p.c, opens, id)} />}
+          </span>
         );
       })}
     </div>

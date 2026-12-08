@@ -9,7 +9,7 @@ import { useState } from "react";
 import { newRow, rows, rowsMut, setText, text } from "../data/record";
 import { LANGS } from "../data/locales";
 import { TextArea, TextBox } from "../kit/boxes";
-import { FieldRow, Label } from "../kit/layout";
+import { FieldBlock, FieldRow } from "../kit/layout";
 import type { Ctx } from "./spec";
 
 /** `fields`: [column without `_locN`, label, its ?, and `true` for text of several lines]. */
@@ -46,10 +46,9 @@ export function Translations(p: { c: Ctx<any>; table: string; fields: [string, s
           .filter(([col]) => `${col}_loc${lang}` in r)
           .map(([col, label, help, area]) =>
             area ? (
-              <div className="grid-block" key={col}>
-                <Label name={label} help={help} />
+              <FieldBlock key={col} name={label} help={help}>
                 <TextArea value={text(r, `${col}_loc${lang}`)} onChange={(v) => put(`${col}_loc${lang}`, v)} />
-              </div>
+              </FieldBlock>
             ) : (
               <FieldRow key={col} name={label} help={help}>
                 <TextBox value={text(r, `${col}_loc${lang}`)} onChange={(v) => put(`${col}_loc${lang}`, v)} />

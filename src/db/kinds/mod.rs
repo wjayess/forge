@@ -12,6 +12,7 @@ mod gameobject;
 mod item;
 mod quest;
 mod script;
+mod text;
 
 pub use creature::{Creature, CreatureSave};
 pub use display::{Display, NewDisplay};
@@ -20,10 +21,11 @@ pub use gameobject::GameObject;
 pub use item::Item;
 pub use quest::{Quest, QuestSave};
 pub use script::{NewScript, Script};
+pub use text::Text;
 
 /// A place for every kind's answers.
 pub(super) fn all() -> Records {
-    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>()
+    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>().with::<Text>()
 }
 
 /// What a gameobject's or an item's save carries besides its rows: what its editor edits in

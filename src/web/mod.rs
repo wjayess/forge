@@ -5,7 +5,8 @@
 //!
 //! - The page reports the rectangles that are UI (`{"t":"hits"}`); only those take clicks,
 //!   everything else falls through to the world (macOS: [`mac`]'s container view, Windows:
-//!   `win.rs`'s window region).
+//!   `win.rs`'s window region). Over them the window shows the mouse pointer the page asks
+//!   for (`{"t":"cursor"}`, `pointer.rs`).
 //! - Messages: the page calls `window.ipc.postMessage(json)`; forge answers with
 //!   `window.forge.receive(json)`. A call gets a reply, a topic is a value forge keeps
 //!   current ([`Topics`]), the rest are plain messages.
@@ -18,13 +19,14 @@
 //! - this file: the web view, its messages, who owns the keyboard, the clipboard;
 //! - `editor.rs`: what every editor needs, written once ([`editor::Kind`]); then a file per
 //!   editor that says only what is its own (`display.rs`, `item.rs`, `gameobject.rs`,
-//!   `creature.rs`, `quest.rs`, `faction.rs`, `script.rs`);
+//!   `creature.rs`, `quest.rs`, `faction.rs`, `script.rs`, `text.rs`);
 //! - `lists.rs`, `names.rs`, `pages.rs`, `script.rs`: the lists, the lock, the readable text
 //!   and the scripts edited beside a record, and the names every editor looks ids up in;
 //! - `spawns.rs`: an editor's spawn buttons, and Add spawn's templates;
 //! - `shell.rs`, `bar.rs`, `servers.rs`, `minimap.rs`: forge's own windows, the bar and
 //!   status bar, Settings › Servers, the minimap;
 //! - `app.rs`: what the whole page reads (the `app` topic), and who has the pointer and keys;
+//! - `pointer.rs`: the mouse pointer the page asks for (an I-beam over a text box);
 //! - `preview.rs`, `tex.rs`, `assets.rs`: the model view's pictures, the game's own pictures
 //!   as PNGs, and the page's files (forge's protocol);
 //! - `wire.rs`: records as JSON that keeps each value's database type;
@@ -51,6 +53,7 @@ mod lists;
 mod minimap;
 mod names;
 mod pages;
+mod pointer;
 mod preview;
 mod quest;
 mod script;
@@ -58,6 +61,7 @@ mod servers;
 mod shell;
 mod spawns;
 mod tex;
+mod text;
 pub mod wire;
 pub use minimap::WebMinimap;
 #[cfg(target_os = "macos")]
@@ -84,10 +88,11 @@ impl Plugin for CorePlugin {
             .init_resource::<WebMsgs>()
             .init_resource::<WebOut>()
             .init_resource::<WebKeys>()
+            .init_resource::<pointer::PagePointer>()
             .init_resource::<WebCalls>()
             .init_resource::<Served>()
             .configure_sets(Update, WebIn.before(WebSend))
-            .add_systems(Update, ((attach, pump, core).chain().in_set(WebIn), (unknown_calls, flush).chain().in_set(WebSend)));
+            .add_systems(Update, ((attach, pump, core, pointer::follow).chain().in_set(WebIn), (unknown_calls, flush).chain().in_set(WebSend)));
     }
 }
 
@@ -138,6 +143,7 @@ impl Plugin for WebPlugin {
         editor::add::<crate::db::Quest>(app);
         editor::add::<crate::db::Faction>(app);
         editor::add::<crate::db::Script>(app);
+        editor::add::<crate::db::Text>(app);
     }
 }
 
@@ -481,6 +487,7 @@ fn pump(
     mut web: NonSendMut<Web>,
     inbox: Res<WebInbox>,
     mut msgs: ResMut<WebMsgs>,
+    mut pointer: ResMut<pointer::PagePointer>,
     window: Single<&Window, With<PrimaryWindow>>,
 ) {
     msgs.0.clear();
@@ -499,6 +506,7 @@ fn pump(
                         .collect()
                 })
                 .unwrap_or_default();
+            pointer.set_rects(rects.clone());
             set_hits(&mut web, rects, window.scale_factor());
         } else {
             msgs.0.push(m);

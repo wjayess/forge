@@ -10,6 +10,7 @@ import "../editors/gameobject";
 import "../editors/item";
 import "../editors/quest";
 import "../editors/script";
+import "../editors/text";
 import "../shell/addspawn";
 import "../shell/changes";
 import "../shell/find";

@@ -16,8 +16,6 @@ export type Extra = {
   table: string;
   /** Who runs it: [what, id, a line naming it]. */
   users: [string, number, string][];
-  elsewhere: [number, number][];
-  next_broadcast: number;
 };
 export type C = Ctx<Extra>;
 

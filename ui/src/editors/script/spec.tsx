@@ -3,16 +3,12 @@
 // runs it, each with ✏ where an editor opens it.
 
 import { fromWire, rowsMut } from "../../data/record";
-import { EditorWindow, openRecord } from "../../editor/links";
+import { UserLines } from "../../editor/links";
 import type { EditorSpec, Loaded } from "../../editor/spec";
-import { EditMark } from "../../kit/basics";
 import { StepsBox } from "../../lists/scripts/steps";
 import { stepsBlocker } from "../../lists/scripts/shared";
 import { C, Extra, Names, ownId } from "./shared";
 import { NewScript } from "./wizard";
-
-/** The editor a user of a script opens in, by what forge calls it. */
-const OPENS: Record<string, EditorWindow> = { creature: "creatures", quest: "quests", object: "gameobjects" };
 
 function Steps(p: { c: C; n: Names }) {
   const { c } = p;
@@ -20,9 +16,10 @@ function Steps(p: { c: C; n: Names }) {
   const id = ownId(c.loaded.id);
   return (
     <StepsBox
-      c={c}
+      // Each script opens on its first step.
+      key={c.loaded.id}
       table={table}
-      s={{ table, id, edit: c.rec, elsewhere: new Map(c.loaded.elsewhere), nextBroadcast: c.loaded.next_broadcast }}
+      s={{ table, id, edit: c.rec }}
       reading={false}
       title="Steps"
       help={p.n.help(table)}
@@ -32,20 +29,6 @@ function Steps(p: { c: C; n: Names }) {
       }}
       onRemoveAll={() => c.change((d) => void rowsMut(d, table).splice(0))}
     />
-  );
-}
-
-function RunBy({ c }: { c: C }) {
-  if (c.loaded.users.length === 0) return <span className="weak">Nothing runs it.</span>;
-  return (
-    <div className="col">
-      {c.loaded.users.map(([kind, id, line], i) => (
-        <span className="row" key={i}>
-          <span>{line}</span>
-          {OPENS[kind] && <EditMark hover={`Open it in the ${kind} editor`} onClick={() => openRecord(c, OPENS[kind], id)} />}
-        </span>
-      ))}
-    </div>
   );
 }
 
@@ -77,7 +60,7 @@ export function spec(n: Names): Omit<EditorSpec<Extra>, "key"> {
           {
             title: "Run by",
             help: "What runs this script: AI events, quests, gossip, spell lists, objects, waypoints, spells, area triggers, other scripts. ✏ opens it in its editor.",
-            before: (c) => <RunBy c={c} />,
+            before: (c) => <UserLines users={c.loaded.users} c={c} empty="Nothing runs it." />,
             find: ["Run by"],
           },
         ],

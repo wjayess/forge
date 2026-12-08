@@ -6,7 +6,7 @@
 //! - [`ScriptTable`] / [`TABLES`]: each table, what runs its scripts ([`ScriptTable::refs`]),
 //!   and whether its steps can wait (`creature_ai_scripts` can't);
 //! - [`Key`]: a script as one number, for the Scripts editor's list;
-//! - [`load`] a script (its steps, the words its Say steps show, who runs it), [`index`] every
+//! - [`load`] a script (its steps, who runs it), [`index`] every
 //!   script of a table, [`free_id`] an id for a new one, [`save_items`];
 //! - [`commands`]: what each step can do, for the page.
 
@@ -18,7 +18,6 @@ use mysql::prelude::Queryable;
 use mysql::{Conn, Value};
 
 use crate::changes::history::{q, History, HistoryError, Item};
-use crate::records::broadcast;
 use crate::records::record::{self, Record};
 
 /// One script table.
@@ -31,8 +30,8 @@ pub struct ScriptTable {
     /// Whether its steps can wait (a delay in seconds). AI events' scripts run at once.
     pub delays: bool,
     /// What runs each script: SQL giving `(script id, kind, id, text)` rows, `{w}` = the world
-    /// database. `kind` is what the page can open: "creature", "quest", "object", or a plain
-    /// word it only shows.
+    /// database. `kind` is what the page can open: "creature", "quest", "object", "script" (its
+    /// id a packed [`Key`]), or a plain word it only shows.
     refs: &'static str,
 }
 
@@ -44,7 +43,7 @@ impl ScriptTable {
 }
 
 /// The steps that start a generic script, wherever they are (`{t}` = a script table).
-const GENERIC_REFS: &str = "SELECT x.sid, 'script', x.id, CONCAT('{title} ', x.id) FROM (\
+const GENERIC_REFS: &str = "SELECT x.sid, 'script', x.id + {base}, CONCAT('{title} ', x.id) FROM (\
      SELECT `dataint2` sid, `id` FROM {w}.{t} WHERE `command` = 10 \
      UNION ALL SELECT `datalong` sid, `id` FROM {w}.{t} WHERE `command` IN (39, 68, 90, 92) \
      UNION ALL SELECT `datalong2` sid, `id` FROM {w}.{t} WHERE `command` IN (39, 90) \
@@ -200,8 +199,9 @@ impl std::fmt::Debug for ScriptTable {
     }
 }
 
-/// Something that runs a script: what kind of thing (the page opens "creature", "quest" and
-/// "object"), its id, and a line naming it.
+/// Something that runs a script (or shows a text): what kind of thing (the page opens
+/// "creature", "quest", "object", "item" and "script", whose id is a packed [`Key`]), its id,
+/// and a line naming it.
 #[derive(Clone, Debug)]
 pub struct User {
     pub kind: String,
@@ -212,14 +212,9 @@ pub struct User {
 /// A script as read.
 pub struct ScriptRecord {
     pub key: Key,
-    /// Its steps (in order), and the broadcast texts its Say steps show with their
-    /// translations.
+    /// Its steps, in order (a Say step names its texts; their words are the Texts editor's).
     pub record: Record,
     pub users: Vec<User>,
-    /// How many places outside this script show each of its texts.
-    pub texts_elsewhere: HashMap<u32, u32>,
-    /// The id a new broadcast text gets.
-    pub next_broadcast: u32,
 }
 
 /// One script of a table: its id, how many steps, who runs it, its first step's note.
@@ -244,7 +239,9 @@ fn all_refs(conn: &mut Conn, world: &str, t: &ScriptTable) -> Result<Vec<(u32, U
     if t.table == "generic_scripts" {
         for other in present_tables(conn, world)? {
             let title = table(other).map_or(other, |x| x.title);
-            sql.push(GENERIC_REFS.replace("{w}", &q(world)).replace("{t}", &q(other)).replace("{title}", title));
+            // The user's id is its packed key ([`Key::pack`]), so the page can open it.
+            let base = table(other).map_or(0, |x| Key { table: x, id: 0 }.pack());
+            sql.push(GENERIC_REFS.replace("{w}", &q(world)).replace("{t}", &q(other)).replace("{title}", title).replace("{base}", &base.to_string()));
         }
     }
     let mut out = Vec::new();
@@ -312,43 +309,13 @@ pub fn catalog(conn: &mut Conn, world: &str) -> Result<Vec<Summary>, HistoryErro
     Ok(out)
 }
 
-/// The broadcast texts a script's Say steps show.
-fn say_texts(rows: &[crate::changes::history::Row]) -> Vec<u32> {
-    let mut out: Vec<u32> = Vec::new();
-    for r in rows.iter().filter(|r| record::int(r, "command") == 0) {
-        for c in broadcast::SAY_COLUMNS {
-            let b = record::int(r, c);
-            if b > 0 && !out.contains(&(b as u32)) {
-                out.push(b as u32);
-            }
-        }
-    }
-    out
-}
-
 /// Read script `key` (id 0 or one with no steps: an empty script to fill).
 pub fn load(conn: &mut Conn, world: &str, key: Key) -> Result<ScriptRecord, HistoryError> {
     let t = key.table;
     let mut rec = record::load(conn, world, &[(t.table, "id", Value::from(key.id))])?;
     rec.rows_mut(t.table).sort_by_key(|r| (record::int(r, "delay"), record::int(r, "priority")));
-    let texts = say_texts(rec.rows(t.table));
-    for part in [broadcast::TABLE, broadcast::LOCALES] {
-        let more = record::load(conn, world, &[(part, "entry", Value::from(0u32))])?;
-        rec.defaults.extend(more.defaults);
-        rec.limits.extend(more.limits);
-        for b in &texts {
-            let rows = record::load(conn, world, &[(part, "entry", Value::from(*b))])?;
-            rec.rows_mut(part).extend(rows.rows(part).iter().cloned());
-        }
-    }
     let users = if key.id == 0 { Vec::new() } else { users(conn, world, t, key.id)? };
-    Ok(ScriptRecord {
-        key,
-        texts_elsewhere: broadcast::elsewhere(conn, world, &rec, &texts)?,
-        next_broadcast: broadcast::next_id(conn, world)?,
-        record: rec,
-        users,
-    })
+    Ok(ScriptRecord { key, record: rec, users })
 }
 
 /// An id for a new script of `t`: `prefer` when no script has it and it isn't in `taken` (ids
@@ -375,7 +342,7 @@ pub struct ScriptSave {
 }
 
 /// The items that save `after` over `before` (steps without a key: as many copies of each
-/// as asked for; the words of its Say steps updated, added or dropped).
+/// as asked for).
 pub fn save_items(h: &mut History, conn: &mut Conn, s: &ScriptSave) -> Result<Vec<Item>, HistoryError> {
     for r in s.after.rows(s.table.table) {
         if record::int(r, "id") != s.id as i64 {
@@ -407,7 +374,7 @@ pub fn plan_delete(conn: &mut Conn, world: &str, key: Key) -> Result<crate::reco
     })
 }
 
-/// The items that delete script `key` (its steps; the words its Say steps show stay).
+/// The items that delete script `key` (its steps; the texts its Say steps name stay).
 pub fn delete_items(h: &mut History, conn: &mut Conn, world: &str, key: Key) -> Result<Vec<Item>, HistoryError> {
     let read = load(conn, world, key)?;
     let mut gone = read.record.clone();
@@ -443,13 +410,5 @@ mod tests {
         }
         assert!(u32::MAX / KEY_STEP > TABLES.len() as u32);
         assert_eq!(Key::unpack(5), None);
-    }
-
-    #[test]
-    fn say_steps_name_their_texts() {
-        let step = |command: i64, a: i64, b: i64| -> crate::changes::history::Row {
-            vec![("command".into(), Value::Int(command)), ("dataint".into(), Value::Int(a)), ("dataint2".into(), Value::Int(b))]
-        };
-        assert_eq!(say_texts(&[step(0, 7, 0), step(15, 9, 0), step(0, 7, 8)]), vec![7, 8]);
     }
 }

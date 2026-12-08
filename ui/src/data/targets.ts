@@ -14,4 +14,5 @@ export const TARGETS = {
   quest: { window: "quests", thing: "quest" },
   display: { window: "displays", thing: "display" },
   faction: { window: "factions", thing: "faction" },
+  text: { window: "texts", thing: "text" },
 } satisfies Record<string, Target>;

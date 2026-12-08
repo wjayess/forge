@@ -1,24 +1,21 @@
-// One step of a script, twice: as a line of the steps list (`sentence`: what it does, read as
-// a sentence, "Says "More bones to gnaw on…" or 1 other", "Cast a spell: Rushing Charge at its
-// current target"), and as the inspector beside the list (`Inspector`: every value of the
-// step marked, each labelled with its ?). Everything a command reads comes from forge's list
-// of commands (`script.commands`, src/records/scripts/commands.rs), so no command is drawn by
-// hand here. A Say step's words are edited in place as its Lines; the first change to words
-// other places say too asks whether to change them everywhere or just here.
+// One step of a script, twice: as a line of the steps list (`actionName`: what it does, in a
+// word or two, "Yell", "Cast a spell"), and as the inspector beside the list (`Inspector`:
+// every value of the step marked, each labelled with its ?). Everything a command reads comes
+// from forge's list of commands (`script.commands`, src/records/scripts/commands.rs), so no
+// command is drawn by hand here. Several ids in a row of columns are a list box of the ones in
+// use (`IdSlots`): a Say step's Lines (broadcast texts, whose words are the Texts editor's) and
+// a command picking one of up to four things by chance ("Start a script", with a chance each).
 
 import { ReactNode, useState } from "react";
-import { float, int, limit, RecordData, Row, rowsMut, setFloat, setInt, setText, text } from "../../data/record";
+import { float, int, limit, RecordData, Row, setFloat, setInt, setText, text } from "../../data/record";
 import { Help } from "../../kit/basics";
-import { Check, Choice, IdBox, NumberBox, Option, options, Tags, TextArea, TextBox } from "../../kit/boxes";
+import { ListBox } from "../../kit/listbox";
+import { Check, Choice, IdBox, Lookup, NumberBox, Option, options, Tags, TextBox } from "../../kit/boxes";
 import { FieldRow, Other } from "../../kit/layout";
-import { ask } from "../../kit/windows";
-import { BROADCAST, btRow, copyBroadcast, newBroadcast } from "../broadcast";
-import { Command, Commands, SAY, ScriptNames } from "./shared";
+import { Command, Commands, SAY, SAY_LINES, ScriptNames, Texts } from "./shared";
 
-/** A script's steps as the box shows them: its table and id, its rows as edited (the steps,
- *  and the texts its Say steps show), how many places outside it show each text, the id a
- *  new text gets. */
-export type Steps = { table: string; id: number; edit: RecordData; elsewhere: Map<number, number>; nextBroadcast: number };
+/** A script's steps as the box shows them: its table and id, its rows as edited. */
+export type Steps = { table: string; id: number; edit: RecordData };
 
 /** What a step needs from the box around it. */
 export type StepHost = {
@@ -29,21 +26,11 @@ export type StepHost = {
   edit(fn: (d: RecordData, id: number) => void): Promise<boolean>;
   /** Change step `i`. */
   setStep(i: number, fn: (r: Row) => void): void;
-  /** How many other places show broadcast text `b`. */
-  textOthers(b: number): number;
-  /** An id for a new broadcast text. */
-  newText(): number;
-  /** Shared words already answered "Change it for all" (asked once per text). */
-  forAll: Set<number>;
-  setForAll(b: number): void;
+  /** Every broadcast text (a Say step's lines pick from them). */
+  texts: Texts;
 };
 
 const UNITS: Record<string, string> = { s: "s", ms: "ms", yd: "yd", pct: "%" };
-/** The columns a Say step's texts are in. */
-const TEXTS = ["dataint", "dataint2", "dataint3", "dataint4"];
-
-/** A column of boxes filling the value's width (the Lines). */
-const WIDE = { alignItems: "stretch", flex: 1, minWidth: 0 } as const;
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -58,42 +45,14 @@ function choices(list: [number, string][], now: number): Option[] {
 
 // ── The line ──────────────────────────────────────────────────────────────────────────────
 
-/** A value as words, for the line ("" = nothing worth saying). */
-function valueWords(h: StepHost, r: Row, col: string, label: string, kind: string): string {
-  if (kind === "float") return float(r, col) === 0 ? "" : `${label} ${float(r, col)}`;
-  const v = int(r, col);
-  if (kind === "yesno") return v ? label : "";
-  if (kind.startsWith("flags:") || kind === "text") return "";
-  const list = kind.match(/^choice:(.+)$/);
-  if (list) return h.cmds.options[list[1]]?.find(([x]) => x === v)?.[1] ?? `${label} ${v}`;
-  if (v === 0) return "";
-  const lookup = h.names[kind];
-  if (lookup) return lookup.name(v) ?? `${label} ${v}`;
-  return `${label} ${v}${UNITS[kind] ? ` ${UNITS[kind]}` : ""}`;
-}
-
-/** What step `r` does, read as a sentence (the steps list's line). */
-export function sentence(h: StepHost, r: Row): string {
+/** What step `r` does, in a word or two (the steps list's line): its command's name; a Say
+ *  step's how ("Say", "Yell", "Emote"…: the step's own, else its first line's). */
+export function actionName(h: StepHost, r: Row): string {
   const cmd = commandOf(h, r);
   if (!cmd) return `Command ${int(r, "command")}`;
-  let line: string;
-  if (cmd.id === SAY) {
-    const how = h.cmds.options.chat?.find(([x]) => x === int(r, "datalong"))?.[1] ?? "Say";
-    const words = TEXTS.map((col) => int(r, col)).filter((b) => b !== 0);
-    const firstRow = words.length ? btRow(h.s.edit, words[0]) : undefined;
-    const first = firstRow ? text(firstRow, "male_text") : "";
-    const more = words.length - 1;
-    line = words.length === 0 ? `${how}: no words yet` : `${how} "${first}"${more > 0 ? ` or ${more} other${more === 1 ? "" : "s"}` : ""}`;
-  } else {
-    const said = cmd.fields.map(([col, label, kind]) => valueWords(h, r, col, label, kind)).filter((w) => w !== "");
-    line = said.length ? `${cmd.name}: ${said.slice(0, 3).join(", ")}` : cmd.name;
-  }
-  const target = int(r, "target_type");
-  if (cmd.target && target !== 0) {
-    const who = h.cmds.targets.find((t) => t.id === target);
-    line += ` at ${who ? lower(who.name) : `target type ${target}`}`;
-  }
-  return line;
+  if (cmd.id !== SAY) return cmd.name;
+  const how = int(r, "datalong") || (h.texts.chat.get(int(r, SAY_LINES[0])) ?? 0);
+  return h.cmds.options.chat?.find(([x]) => x === how)?.[1] ?? cmd.name;
 }
 
 // ── The inspector ─────────────────────────────────────────────────────────────────────────
@@ -121,142 +80,79 @@ function Value(p: { h: StepHost; r: Row; i: number; col: string; kind: string })
   );
 }
 
-/** Change the words of text `b` (step `i`'s column `col`). Words other places say too ask
- *  first: change them everywhere, or give this step a copy of its own (Just here). */
-async function editWords(h: StepHost, i: number, col: string, b: number, fn: (r: Row) => void) {
-  const n = h.textOthers(b);
-  if (n > 0 && !h.forAll.has(b)) {
-    const pick = await ask({
-      title: "Change shared words?",
-      body: `These words are also said in ${n === 1 ? "1 other place" : `${n} other places`}. A change here changes them there too.`,
-      esc: "cancel",
-      buttons: [
-        { key: "all", label: `Change it for all ${n + 1}`, submit: true },
-        { key: "own", label: "Just here", hover: "This step gets a copy of the words of its own" },
-        { key: "cancel", label: "Cancel", hover: "The change isn't made" },
-      ],
-    });
-    if (pick === "cancel") return;
-    if (pick === "own") {
-      const to = h.newText();
-      void h.edit((d) => {
-        copyBroadcast(d, b, to);
-        const step = rowsMut(d, h.s.table)[i];
-        const copy = rowsMut(d, BROADCAST).find((x) => int(x, "entry") === to);
-        if (!step || !copy) return;
-        setInt(step, col, to);
-        fn(copy);
-      });
-      return;
-    }
-    h.setForAll(b);
-  }
-  void h.edit((d) => {
-    const y = rowsMut(d, BROADCAST).find((x) => int(x, "entry") === b);
-    if (y) fn(y);
+/** Several ids in a row of a step's columns (`ids`), as a list box of the ones in use: up to
+ *  the last one set (+ shows the next, - takes the picked out and moves the later ones up).
+ *  With `chances`, each id has its chance column beside it (one is picked by chance; + starts
+ *  the new one at what's left of 100). */
+function IdSlots(p: {
+  h: StepHost;
+  r: Row;
+  i: number;
+  ids: string[];
+  chances?: string[];
+  lookup?: Lookup;
+  title: string;
+  help: string;
+  /** The ids' column heading and its ?. */
+  thing: [string, string];
+  /** Shown under the box (what's picked when there are several). */
+  note?: ReactNode;
+}) {
+  const { h, r, i, ids, chances } = p;
+  const last = ids.reduce((n, id, k) => (int(r, id) !== 0 ? k + 1 : n), 0);
+  // Lines + showed that have no id yet.
+  const [added, setAdded] = useState(0);
+  const shown = Math.min(ids.length, Math.max(last, added));
+  const sum = chances ? chances.slice(0, shown).reduce((n, c) => n + int(r, c), 0) : 0;
+  const set = (col: string) => (x: number) => h.setStep(i, (y) => setInt(y, col, x));
+  const rows = ids.slice(0, shown).map((id, k) => {
+    const max = limit(h.s.edit, h.s.table, id)[1];
+    const cells: ReactNode[] = [
+      p.lookup ? <IdBox key="id" value={int(r, id)} lookup={p.lookup} min={0} max={max} onChange={set(id)} /> : <NumberBox key="id" width={80} value={int(r, id)} min={0} max={max} onChange={set(id)} />,
+    ];
+    if (chances)
+      cells.push(
+        <span key="chance" className="row nowrap">
+          <NumberBox width={60} value={int(r, chances[k])} min={0} max={100} onChange={set(chances[k])} />
+          <span className="weak">%</span>
+        </span>,
+      );
+    return cells;
   });
-}
-
-/** A Say step's lines: a box per text it may say (one is picked at random), + Add line. */
-function SayLines(p: { h: StepHost; r: Row; i: number }) {
-  const { h, r, i } = p;
-  const used = TEXTS.filter((col) => int(r, col) !== 0);
-  const free = TEXTS.find((col) => int(r, col) === 0);
+  const [heading, headingHelp] = p.thing;
   return (
-    <div className="col" style={WIDE}>
-      {used.map((col) => {
-        const b = int(r, col);
-        const row = btRow(h.s.edit, b);
-        const shared = h.textOthers(b);
-        if (!row) return <span key={col} className="red">{`Text ${b} is missing from broadcast_text`}</span>;
-        const male = text(row, "male_text");
-        const female = text(row, "female_text");
-        return (
-          <span key={col} className="row nowrap" style={{ alignItems: "flex-start" }}>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <TextArea
-                value={male}
-                rows={1}
-                onChange={(v) =>
-                  void editWords(h, i, col, b, (x) => {
-                    setText(x, "male_text", v);
-                    // Female words the same as the male: they follow.
-                    if (female === male && female !== "") setText(x, "female_text", v);
-                  })
-                }
-              />
-            </span>
-            {shared > 0 && (
-              <span className="tag amber" title={`Also said in ${shared === 1 ? "1 other place" : `${shared} other places`}`} style={{ paddingRight: 8 }}>
-                shared
-              </span>
-            )}
-            <button className="icon" title="Take this line out of the step" onClick={() => h.setStep(i, (y) => setInt(y, col, 0))}>
-              🗑
-            </button>
-          </span>
+    <ListBox
+      title={p.title}
+      help={p.help}
+      columns={[
+        { heading, help: headingHelp, fill: true },
+        ...(chances ? [{ heading: "Chance", help: "Its chance in percent; together they can't pass 100 (what's left, nothing is picked)." }] : []),
+      ]}
+      rows={rows}
+      empty="None yet"
+      note={sum > 100 ? <span className="red">{`${sum}% in all: more than 100`}</span> : p.note}
+      addHover={`Add a ${heading.toLowerCase()}`}
+      addOff={shown >= ids.length ? `${ids.length} at most` : undefined}
+      onAdd={() => {
+        setAdded(shown + 1);
+        if (chances) h.setStep(i, (y) => setInt(y, chances[shown], Math.max(0, 100 - sum)));
+      }}
+      onRemove={(picked) => {
+        const kept = ids.slice(0, shown).map((id, k) => [int(r, id), chances ? int(r, chances[k]) : 0]).filter((_, k) => !picked.includes(k));
+        setAdded(kept.length);
+        h.setStep(i, (y) =>
+          ids.forEach((id, k) => {
+            setInt(y, id, kept[k]?.[0] ?? 0);
+            if (chances) setInt(y, chances[k], kept[k]?.[1] ?? 0);
+          }),
         );
-      })}
-      <span className="row">
-        {free && (
-          <button
-            className="small"
-            title={used.length ? "Another line it may say instead, picked at random" : "Words for it to say"}
-            onClick={() => {
-              const b = h.newText();
-              void h.edit((d) => {
-                const step = rowsMut(d, h.s.table)[i];
-                if (!step || !newBroadcast(d, b, "")) return;
-                setInt(step, free, b);
-              });
-            }}
-          >
-            + Add line
-          </button>
-        )}
-        {used.length > 1 && <span className="weak">one is picked at random</span>}
-      </span>
-    </div>
+      }}
+    />
   );
 }
 
-/** A Say step's words for female players, under Other: a box per line that has its own, else
- *  a button giving it some. */
-function FemaleLines(p: { h: StepHost; r: Row; i: number }) {
-  const { h, r, i } = p;
-  // Lines given female words here (still the same as the male ones, so shown anyway).
-  const [asked, setAsked] = useState<string[]>([]);
-  return (
-    <div className="col" style={WIDE}>
-      {TEXTS.filter((col) => int(r, col) !== 0).map((col, n) => {
-        const b = int(r, col);
-        const row = btRow(h.s.edit, b);
-        if (!row) return null;
-        const male = text(row, "male_text");
-        const female = text(row, "female_text");
-        if (!hasFemale(row) && !asked.includes(col))
-          return (
-            <span key={col} className="row">
-              <button
-                className="small"
-                title={'Some lines change with the player\'s gender ("sir" / "madam")'}
-                onClick={() => {
-                  setAsked([...asked, col]);
-                  void editWords(h, i, col, b, (x) => setText(x, "female_text", male));
-                }}
-              >
-                {`+ Line ${n + 1} for female players`}
-              </button>
-            </span>
-          );
-        return <TextArea key={col} value={female} rows={1} onChange={(v) => void editWords(h, i, col, b, (x) => setText(x, "female_text", v))} />;
-      })}
-    </div>
-  );
-}
-
-/** A text has words of its own for female players. */
-const hasFemale = (t: Row) => text(t, "female_text") !== "" && text(t, "female_text") !== text(t, "male_text");
+/** What a command's slots hold, as their kind says: the list box's title and column. */
+const SLOT_THING: Record<string, [string, string]> = { script: ["Scripts", "Script"], spell_list: ["Spell lists", "Spell list"] };
 
 /** What is set under Other, shown beside it while it's shut. */
 function otherSet(h: StepHost, r: Row): string {
@@ -264,14 +160,12 @@ function otherSet(h: StepHost, r: Row): string {
   const flags = int(r, "data_flags");
   for (const [bit, name] of h.cmds.flags) if (flags & bit) set.push(lower(name));
   if (int(r, "condition_id")) set.push(`only if ${int(r, "condition_id")}`);
-  const words = TEXTS.map((col) => btRow(h.s.edit, int(r, col)));
-  if (int(r, "command") === SAY && words.some((t) => t && hasFemale(t))) set.push("female words");
   if (text(r, "comments").trim()) set.push("note");
   return set.join(", ");
 }
 
 /** Every value of step `i`: when (if its table waits), what it does and its values, who it
- *  acts on, and under Other its flags, condition, female words and note. */
+ *  acts on, and under Other its flags, condition and note. */
 export function Inspector(p: { h: StepHost; r: Row; i: number; delays: boolean }) {
   const { h, r, i, delays } = p;
   const [open, setOpen] = useState(false);
@@ -301,7 +195,7 @@ export function Inspector(p: { h: StepHost; r: Row; i: number; delays: boolean }
               h.setStep(i, (y) => {
                 setInt(y, "command", x);
                 // Another command reads the same columns as other things: they start empty.
-                for (const c of ["datalong", "datalong2", "datalong3", "datalong4", ...TEXTS]) setInt(y, c, 0);
+                for (const c of ["datalong", "datalong2", "datalong3", "datalong4", ...SAY_LINES]) setInt(y, c, 0);
                 for (const c of ["x", "y", "z", "o"]) setFloat(y, c, 0);
               })
             }
@@ -317,10 +211,33 @@ export function Inspector(p: { h: StepHost; r: Row; i: number; delays: boolean }
             <Value h={h} r={r} i={i} col={col} kind={kind} />
           </FieldRow>
         ))}
+      {cmd?.slots && (
+        <IdSlots
+          key={i}
+          h={h}
+          r={r}
+          i={i}
+          ids={cmd.slots.columns.map(([id]) => id)}
+          chances={cmd.slots.columns.map(([, chance]) => chance)}
+          lookup={h.names[cmd.slots.kind]}
+          title={SLOT_THING[cmd.slots.kind]?.[0] ?? "Ids"}
+          help={cmd.slots.help}
+          thing={[SLOT_THING[cmd.slots.kind]?.[1] ?? "Id", "Each time the step runs, one of these is picked by its chance."]}
+        />
+      )}
       {now === SAY && cmd && (
-        <FieldRow name="Lines" help="What it says. With several lines, one is picked at random each time. Words other places say too are marked shared: the first change to them asks whether to change them everywhere or just here.">
-          <SayLines h={h} r={r} i={i} />
-        </FieldRow>
+        <IdSlots
+          key={`say${i}`}
+          h={h}
+          r={r}
+          i={i}
+          ids={SAY_LINES}
+          lookup={h.texts.lookup}
+          title="Lines"
+          help="What it says: a broadcast text per line, picked by its words or id. With several lines, one is picked at random each time. ✏ opens a text in the Texts editor, where its words are changed (for everything that says it); ✚ New text… (last in the search) makes one there."
+          thing={["Text", "The text this line says."]}
+          note={SAY_LINES.filter((col) => int(r, col) !== 0).length > 1 ? <span className="weak">One is picked at random.</span> : undefined}
+        />
       )}
       {cmd?.target && (
         <>
@@ -356,11 +273,6 @@ export function Inspector(p: { h: StepHost; r: Row; i: number; delays: boolean }
             {cond === 0 && <span className="weak">none</span>}
           </span>
         </FieldRow>
-        {now === SAY && cmd && (
-          <FieldRow name="For female players" help={'Other words for female players, line by line ("sir" / "madam"). Without them, everyone hears the same.'}>
-            <FemaleLines h={h} r={r} i={i} />
-          </FieldRow>
-        )}
         <FieldRow name="Note" help="What the step is for, for whoever reads the script later. The server doesn't use it.">
           <TextBox value={text(r, "comments")} onChange={(x) => h.setStep(i, (y) => setText(y, "comments", x))} />
         </FieldRow>

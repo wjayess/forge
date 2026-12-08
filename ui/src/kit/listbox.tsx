@@ -10,7 +10,11 @@ import { MouseEvent, PointerEvent, ReactNode, useEffect, useRef, useState } from
 import { Help, Popover } from "./basics";
 import { boxKeys, claimArrows, claimDelete, focusedBox } from "./keyboard";
 
-export type Col = { heading: string; help?: string; fill?: boolean };
+/** A column: its heading and ?; `fill` takes the room left (one per box); `most` = the widest
+ *  it grows (px) before its content wraps (tags that pile up), else as wide as its widest cell. */
+export type Col = { heading: string; help?: string; fill?: boolean; most?: number };
+
+const track = (c: Col) => (c.fill ? "minmax(60px, 1fr)" : c.most ? `fit-content(${c.most}px)` : "max-content");
 
 /** A click on something in a row that does its own thing (a box, a button, a dropdown, a ?)
  *  doesn't pick the row; anywhere else on the row does. A click that only reaches the row
@@ -135,7 +139,7 @@ export function ListBox(props: {
     boxKeys.set(el, { arrow: (d, s, a) => arrowRef.current(d, s, a), remove: () => removeRef.current() });
     return () => void boxKeys.delete(el);
   }, []);
-  const cols = `max-content ${props.columns.map((c) => (c.fill ? "minmax(60px, 1fr)" : "max-content")).join(" ")}`;
+  const cols = `max-content ${props.columns.map(track).join(" ")}`;
   return (
     <div className="listbox" ref={root} data-field={props.title}>
       <div className="lb-head">

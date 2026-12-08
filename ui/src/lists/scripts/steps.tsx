@@ -1,19 +1,18 @@
 // The list box of a script's steps: a line per step saying what it does (step.tsx's
-// `sentence`), and beside the list the inspector of the step marked (the last one picked; the
+// `actionName`), and beside the list the inspector of the step marked (the last one picked; the
 // first when the box opens), with every value of it. + = a menu of every command (the step is
 // added at the end and marked), - = the picked steps go. What the steps are in and how a
 // change reaches them is the caller's: a script beside a record (index.tsx's ScriptBox, its
 // header Custom │ Shared…), or the Scripts window's own record.
 
 import { ReactNode, useState } from "react";
+import { AppState, useTopic } from "../../bridge";
 import { int, newRow, RecordData, Row, rows, rowsMut } from "../../data/record";
-import type { Ctx } from "../../editor/spec";
 import { SearchBox } from "../../kit/boxes";
 import { Cut } from "../../kit/basics";
 import { Col, ListBox } from "../../kit/listbox";
-import { reserveBroadcasts } from "../broadcast";
-import { Commands, SAY, useCommands, useScriptNames } from "./shared";
-import { Inspector, sentence, StepHost, Steps } from "./step";
+import { Commands, useCommands, useScriptNames, useTexts } from "./shared";
+import { actionName, Inspector, StepHost, Steps } from "./step";
 
 /** + : a menu of every command; the step picked is added at the end. */
 function CommandMenu(p: { cmds: Commands; onPick(command: number): void; onClose(): void }) {
@@ -42,10 +41,7 @@ function CommandMenu(p: { cmds: Commands; onPick(command: number): void; onClose
   );
 }
 
-const SAY_TEXTS = ["dataint", "dataint2", "dataint3", "dataint4"];
-
 export function StepsBox(p: {
-  c: Ctx<any>;
   table: string;
   /** The script (null: none yet; a change makes one). */
   s: Steps | null;
@@ -63,9 +59,8 @@ export function StepsBox(p: {
   const names = useScriptNames();
   const delays = cmds?.tables.find((t) => t.table === table)?.delays ?? true;
   const list = s ? rows(s.edit, table) : [];
-  // The step the inspector shows, and shared words already answered "Change it for all".
+  // The step the inspector shows.
   const [marked, setMarked] = useState(0);
-  const [forAll, setForAll] = useState<Set<number>>(new Set());
   const at = Math.max(0, Math.min(marked, list.length - 1));
 
   const setStep = (i: number, fn: (r: Row) => void) =>
@@ -82,34 +77,16 @@ export function StepsBox(p: {
         if (r) all.push(r);
       })
       .then((done) => done && setMarked(list.length));
-  /** How many other places show broadcast text `b` (elsewhere, or twice here). */
-  const textOthers = (b: number) => {
-    let here = 0;
-    for (const r of list) if (int(r, "command") === SAY) here += SAY_TEXTS.filter((col) => int(r, col) === b).length;
-    return (s?.elsewhere.get(b) ?? 0) + Math.max(0, here - 1);
-  };
-  const host: StepHost | null =
-    s && cmds
-      ? {
-          s,
-          cmds,
-          names,
-          edit: p.edit,
-          setStep,
-          textOthers,
-          newText: () => reserveBroadcasts(p.c, s.nextBroadcast, 1),
-          forAll,
-          setForAll: (b) => setForAll(new Set(forAll).add(b)),
-        }
-      : null;
-  const busy = p.reading || !cmds;
+  const texts = useTexts(useTopic<AppState>("app")?.history ?? 0);
+  const host: StepHost | null = s && cmds && texts ? { s, cmds, names, texts, edit: p.edit, setStep } : null;
+  const busy = p.reading || !cmds || !texts;
 
   const columns: Col[] = [
     ...(delays ? [{ heading: "When", help: "Seconds after the script starts. Steps run in order of this, then of their place in the list." }] : []),
     { heading: "Step", help: "What each step does. Click one to see and change all of it beside the list.", fill: true },
   ];
   const line = (r: Row, h: StepHost) => {
-    const said = sentence(h, r);
+    const said = actionName(h, r);
     return delays ? [<span key="when">{`${int(r, "delay")} s`}</span>, <Cut key="step">{said}</Cut>] : [<Cut key="step">{said}</Cut>];
   };
 

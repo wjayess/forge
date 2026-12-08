@@ -8,7 +8,8 @@
 // in mock.ts answers instead, so the UI can be worked on without forge running.
 //
 // `Bridge` is the one object behind all three: the calls waiting for their answer, each
-// topic's last value and who watches it, and who hears which plain message.
+// topic's last value and who watches it, and who hears which plain message. It also tells
+// forge where the page is UI (`hits`) and which mouse pointer it wants (`cursor`).
 
 import { useEffect, useState } from "react";
 import { Signal } from "./kit/signal";
@@ -112,6 +113,7 @@ class Bridge {
     queued.forEach(this.receive);
     this.send({ t: "ready" });
     this.watchHits();
+    this.watchPointer();
   };
 
   /** Where the page is UI: every element marked data-hit takes clicks; elsewhere they fall
@@ -132,6 +134,19 @@ class Bridge {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+  }
+
+  /** The mouse pointer the page's style asks for where it is (an I-beam over a text box, a
+   *  hand, a grab), sent when it changes: forge shows it (on macOS the window's own pointer
+   *  covers the web view's). */
+  private watchPointer() {
+    let last = "";
+    document.addEventListener("pointerover", (e) => {
+      const css = e.target instanceof Element ? getComputedStyle(e.target).cursor : "default";
+      if (css === last) return;
+      last = css;
+      this.send({ t: "cursor", css });
+    });
   }
 }
 

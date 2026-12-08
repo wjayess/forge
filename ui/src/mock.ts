@@ -8,7 +8,7 @@ import { CREATURE_TOPICS, creatureCall } from "./mock-creatures";
 import { addQuest, deleteQuest, QUEST_TOPICS, questCall, undoQuestAdd } from "./mock-quests";
 import { FACTION_TOPICS, factionCall } from "./mock-factions";
 import { GO_TOPICS, goCall } from "./mock-gameobjects";
-import { saveScripts, SCRIPT_TOPICS, scriptCall } from "./mock-scripts";
+import { saveScripts, SCRIPT_TOPICS, scriptCall, textCall } from "./mock-scripts";
 import { addItem, ITEM_TOPICS, itemCall, undoAdd } from "./mock-items";
 import { SHELL_TOPICS, shellCall } from "./mock-shell";
 
@@ -210,6 +210,11 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
             history++;
             push("app", app());
             push("script.catalog", SCRIPT_TOPICS["script.catalog"]());
+          }) ??
+          textCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("text.catalog", SCRIPT_TOPICS["text.catalog"]());
           }) ??
           shellCall(m.fn as string, args, (topic) => push(topic, structuredClone(SHELL_TOPICS[topic]())));
         if (it) return void reply(it.value);

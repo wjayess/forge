@@ -5,11 +5,14 @@
 //!
 //! A value's kind says how the page shows it: an id box for a thing forge knows (`spell`,
 //! `creature`, `item`, `quest`, `object`, `faction`, `display`, `emote`, `condition`, `script`,
-//! `text`: a broadcast text's words, edited in place), a number with its unit (`s`, `ms`,
+//! `text`: a broadcast text, picked by its words or written new), a number with its unit (`s`, `ms`,
 //! `yd`, `pct`, `num`, `float`), a tick (`yesno`), or one of the lists below (`choice:<list>`,
-//! `flags:<list>`).
+//! `flags:<list>`). A command choosing one of up to four things by chance has them as
+//! [`Slots`]: id │ chance pairs the page shows as a list box (only the ones in use).
 
 use serde_json::{json, Value};
+
+use crate::records::broadcast;
 
 /// One value a command reads: its column, label, kind and what it means (the ?).
 pub struct Field {
@@ -19,6 +22,16 @@ pub struct Field {
     pub help: &'static str,
 }
 
+/// Up to four ids of one kind, each with its chance: `datalong`… hold the ids, `dataint`…
+/// the chances, in order; the first with id 0 ends the list.
+pub struct Slots {
+    pub kind: &'static str,
+    pub help: &'static str,
+}
+
+/// Each slot's id and chance columns.
+pub const SLOT_COLUMNS: [(&str, &str); 4] = [("datalong", "dataint"), ("datalong2", "dataint2"), ("datalong3", "dataint3"), ("datalong4", "dataint4")];
+
 /// One script command.
 pub struct Command {
     pub id: u32,
@@ -27,11 +40,13 @@ pub struct Command {
     /// Whether it acts on a target (who the step is "at").
     pub target: bool,
     pub fields: Vec<Field>,
+    /// The things it picks from by chance, if it is such a command.
+    pub slots: Option<Slots>,
 }
 
 impl Command {
     fn new(id: u32, name: &'static str, help: &'static str) -> Self {
-        Self { id, name, help, target: false, fields: Vec::new() }
+        Self { id, name, help, target: false, fields: Vec::new(), slots: None }
     }
 
     /// It acts on a target.
@@ -55,12 +70,7 @@ impl Command {
 
     /// Four ids of a kind, each with its chance (one of four scripts or spell lists).
     fn four(mut self, kind: &'static str, help: &'static str) -> Self {
-        const SLOTS: [(&str, &str, &str); 4] =
-            [("datalong", "dataint", "1st"), ("datalong2", "dataint2", "2nd"), ("datalong3", "dataint3", "3rd"), ("datalong4", "dataint4", "4th")];
-        for (id, chance, label) in SLOTS {
-            self.fields.push(Field { column: id, label, kind, help });
-            self.fields.push(Field { column: chance, label: "chance", kind: "pct", help: "Its chance; the chances together can't pass 100." });
-        }
+        self.slots = Some(Slots { kind, help });
         self
     }
 }
@@ -71,7 +81,7 @@ pub fn commands() -> Vec<Command> {
     const GUID_GO: &str = "The object spawn (its guid); 0 = the step's own source or target.";
     vec![
         C::new(0, "Say", "Says, yells, whispers or emotes a text (one of up to four, at random).")
-            .f("datalong", "how", "choice:chat", "Say, yell, emote, whisper… (whispers and boss whispers go to the target).")
+            .f("datalong", "how", "choice:talk", "How it's said: as its text says (its Said as, in the Texts editor), or always say, yell, emote, whisper… (whispers and boss whispers go to the target).")
             .f("dataint", "text", "text", "The words (broadcast_text). $N in them is the target's name.")
             .f("dataint2", "or", "text", "Another text to pick from at random; 0 = none.")
             .f("dataint3", "or", "text", "Another text to pick from at random; 0 = none.")
@@ -386,7 +396,8 @@ pub const DATA_FLAGS: &[(u32, &str)] = &[
 fn options() -> Value {
     let list = |pairs: &[(u32, &str)]| Value::Array(pairs.iter().map(|(v, n)| json!([v, n])).collect());
     json!({
-        "chat": list(&[(0, "Say"), (1, "Yell"), (2, "Emote"), (3, "Boss emote"), (4, "Whisper"), (5, "Boss whisper"), (6, "Zone yell"), (7, "Zone emote")]),
+        "chat": list(broadcast::CHAT_TYPES),
+        "talk": list(&std::iter::once((0, "As its text says")).chain(broadcast::CHAT_TYPES[1..].iter().copied()).collect::<Vec<_>>()),
         "move_coords": list(&[(0, "The place given"), (1, "Added to the target's"), (2, "A distance from the target (x)"), (3, "A random spot near the place (facing = how far)")]),
         "move_options": list(&[(0x1, "Find a path"), (0x2, "Walk"), (0x4, "Run"), (0x8, "Fly"), (0x10, "Cyclic"), (0x20, "Falling"), (0x40, "Force the end point"), (0x80, "Avoid steep slopes"), (0x100, "Straight line")]),
         "move_to": list(&[(0x1, "Forced"), (0x2, "Point movement")]),
@@ -426,6 +437,7 @@ pub fn catalog_json() -> Value {
         "commands": commands().iter().map(|c| json!([
             c.id, c.name, c.help, c.target,
             c.fields.iter().map(|f| json!([f.column, f.label, f.kind, f.help])).collect::<Vec<_>>(),
+            c.slots.as_ref().map(|x| json!({ "kind": x.kind, "help": x.help, "columns": SLOT_COLUMNS })),
         ])).collect::<Vec<_>>(),
         "targets": TARGETS.iter().map(|(v, n, a, b)| json!([v, n, [a.0, a.1], [b.0, b.1]])).collect::<Vec<_>>(),
         "flags": DATA_FLAGS.iter().map(|(v, n)| json!([v, n])).collect::<Vec<_>>(),
@@ -455,6 +467,12 @@ mod tests {
                 seen.push(f.column);
                 if let Some(list) = f.kind.strip_prefix("choice:").or_else(|| f.kind.strip_prefix("flags:")) {
                     assert!(lists.get(list).is_some(), "{}: no list {list}", c.name);
+                }
+            }
+            // A slot list's columns are its own.
+            if c.slots.is_some() {
+                for (id, chance) in SLOT_COLUMNS {
+                    assert!(!seen.contains(&id) && !seen.contains(&chance), "{}: {id} or {chance} is a value too", c.name);
                 }
             }
         }

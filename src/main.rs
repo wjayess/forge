@@ -16,7 +16,7 @@
 //! - [`db`]: the database, on a worker thread. The app hands it jobs and reads its answers
 //!   once a frame, so a slow server never stalls a frame.
 //! - [`records`]: what the editors edit. One module per kind (quests, creatures,
-//!   gameobjects, items, displays, factions, lists, locks, readable text, scripts), each returning the rows a save, an add or
+//!   gameobjects, items, displays, factions, lists, locks, readable text, scripts, texts), each returning the rows a save, an add or
 //!   a delete changes.
 //! - [`changes`]: every edit goes through [`changes::history`], which writes it as a small
 //!   text file in the changes folder and then into the game. The folder is the truth.

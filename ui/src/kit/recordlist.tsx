@@ -1,8 +1,8 @@
 // The record list on the left of an editor (and of any window that picks from many things):
-// a search over a virtual list of every record, the open one lit, ↑ / ↓ stepping through
-// them as shown.
+// a search over a virtual list of every record in id order (its id in a column of its own,
+// then its name), the open one lit, ↑ / ↓ stepping through them as shown.
 
-import { ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cut } from "./basics";
 import { SearchBox } from "./boxes";
 import { claimArrows } from "./keyboard";
@@ -47,13 +47,19 @@ export function RecordList(props: {
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(400);
   const scroller = useRef<HTMLDivElement>(null);
+  // Every list is in id order (the id shown; equal ones keep the order given: a script's table).
+  const sorted = useMemo(() => {
+    const idOf = (it: ListItem) => Number(it.shown ?? it.id);
+    return props.items.map((it, k) => [it, k] as const).sort(([a, j], [b, k]) => idOf(a) - idOf(b) || j - k).map(([it]) => it);
+  }, [props.items]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return props.items;
+    if (!q) return sorted;
+    // A typed id that exists goes first, so Enter opens it; the rest stay in id order.
     const isId = (it: ListItem) => (it.shown ?? String(it.id)) === q;
-    const exact = props.items.filter(isId);
-    return exact.concat(props.items.filter((it) => !isId(it) && it.lc.includes(q)));
-  }, [props.items, query]);
+    const exact = sorted.filter(isId);
+    return exact.concat(sorted.filter((it) => !isId(it) && it.lc.includes(q)));
+  }, [sorted, query]);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -142,8 +148,11 @@ export function RecordList(props: {
   }, []);
   const first = Math.max(0, Math.floor(top / ROW_H) - 5);
   const last = Math.min(shown.length, Math.ceil((top + height) / ROW_H) + 5);
+  // The ids are a column as wide as the longest of all (searched or not, so it never jumps):
+  // every name starts at the same place.
+  const idWidth = useMemo(() => props.items.reduce((w, it) => Math.max(w, String(it.shown ?? it.id).length), 1), [props.items]);
   return (
-    <div className={"reclist" + (props.dull ? " dull" : "")}>
+    <div className={"reclist" + (props.dull ? " dull" : "")} style={{ "--rec-id": `${idWidth}ch` } as CSSProperties}>
       <SearchBox
         value={query}
         onChange={setQuery}

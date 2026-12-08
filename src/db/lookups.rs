@@ -65,6 +65,11 @@ impl Session {
         crate::records::pages::index(&mut self.conn, &self.world)
     }
 
+    /// Every broadcast text, for a Say step's lines.
+    pub fn broadcast_texts(&mut self) -> Result<Vec<crate::records::broadcast::TextSummary>, HistoryError> {
+        crate::records::broadcast::index(&mut self.conn, &self.world)
+    }
+
     /// A script, to edit beside whatever runs it (id 0 or one with no steps: an empty one).
     pub fn script(&mut self, key: crate::records::scripts::Key) -> Result<crate::records::scripts::ScriptRecord, HistoryError> {
         crate::records::scripts::load(&mut self.conn, &self.world, key)

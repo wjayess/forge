@@ -4,7 +4,7 @@
 import { useEffect } from "react";
 import { Cell, float, int, kindOf, limit, RecordData, Row, rows, rowsMut, setFloat, setInt, setText, text } from "../data/record";
 import { Choice, IdBox, MoneyBox, NumberBox, Slider, TextArea, TextBox } from "../kit/boxes";
-import { FieldRow, Label, Other, Section, SubHeading } from "../kit/layout";
+import { FieldBlock, FieldRow, Other, Section, SubHeading } from "../kit/layout";
 import type { FactionNames } from "../data/names";
 import type { AdvancedPart, Ctx, FieldSpec, RowCtx, RowRef, SectionSpec } from "./spec";
 
@@ -110,11 +110,10 @@ function Fields<X>({ list, c }: { list: FieldSpec<X>[]; c: RowCtx<X> }) {
           <SubHeading key={f.label} title={f.label} help={f.help} />
         ) : f.kind === "area" ? (
           // Long text takes the whole width, its name above it.
-          <div className="grid-block" key={f.label} data-field={f.label}>
-            <Label name={f.label} help={f.help} />
+          <FieldBlock key={f.label} name={f.label} help={f.help}>
             <FieldValue f={f} c={c} />
             {f.note && <span className="weak">{f.note(c)}</span>}
-          </div>
+          </FieldBlock>
         ) : (
           <FieldRow key={f.label} name={f.label} help={f.help} under={f.under?.(c)}>
             <FieldValue f={f} c={c} />

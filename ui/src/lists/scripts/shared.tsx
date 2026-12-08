@@ -13,22 +13,26 @@ import { call } from "../../bridge";
 import { fromWire, int, RecordData, rows, same, toWire, WireRecord } from "../../data/record";
 import { useCreatureDisplayNames, useCreatureNames, useDbcNames, useFactionNames, useItemNames, useQuestNames } from "../../data/names";
 import { TARGETS } from "../../data/targets";
-import { useTopic } from "../../bridge";
+import { AppState, useTopic } from "../../bridge";
 import type { Attachment, Ctx } from "../../editor/spec";
 import { Lookup } from "../../kit/boxes";
+import type { Target as Opens } from "../../kit/opener";
 import { notify } from "../../kit/toasts";
-import type { Me } from "../attached";
+import { type Me, useIndex } from "../attached";
 
-export const BROADCAST = "broadcast_text";
-export const BROADCAST_LOCALES = "locales_broadcast_text";
-/** The Say command: its text values are broadcast texts, edited in place. */
+/** The Say command: its text values are broadcast texts, picked as its Lines. */
 export const SAY = 0;
+/** The columns a Say step's lines are in. */
+export const SAY_LINES = ["dataint", "dataint2", "dataint3", "dataint4"];
 
 // ── What a step can do ─────────────────────────────────────────────────────────────────────
 
 /** One value a command reads: its column, label, kind (src/records/scripts/commands.rs) and ?. */
 export type Field = [column: string, label: string, kind: string, help: string];
-export type Command = { id: number; name: string; help: string; target: boolean; fields: Field[] };
+/** Up to four ids of one kind, each with its chance ([id column, chance column] per slot, in
+ *  order): one of them is picked by chance. Shown as a list box of the slots in use. */
+export type Slots = { kind: string; help: string; columns: [string, string][] };
+export type Command = { id: number; name: string; help: string; target: boolean; fields: Field[]; slots: Slots | null };
 /** Who a step acts on: its value, name, and what its two values mean ([label, kind], "" = unused). */
 export type Target = { id: number; name: string; params: [[string, string], [string, string]] };
 /** A script table: its name, what it is called, its ?, whether its steps can wait. */
@@ -42,7 +46,7 @@ export type Commands = {
 };
 
 type RawCommands = {
-  commands: [number, string, string, boolean, Field[]][];
+  commands: [number, string, string, boolean, Field[], Slots | null][];
   targets: [number, string, [string, string], [string, string]][];
   flags: [number, string][];
   options: Record<string, [number, string][]>;
@@ -60,7 +64,7 @@ export function useCommands(): Commands | null {
     if (got) return;
     reading ??= call<RawCommands>("script.commands", {}).then((r) => {
       commands = {
-        commands: r.commands.map(([id, name, help, target, fields]) => ({ id, name, help, target, fields })),
+        commands: r.commands.map(([id, name, help, target, fields, slots]) => ({ id, name, help, target, fields, slots })),
         targets: r.targets.map(([id, name, a, b]) => ({ id, name, params: [a, b] })),
         flags: r.flags,
         options: r.options,
@@ -73,8 +77,64 @@ export function useCommands(): Commands | null {
   return got;
 }
 
+/** Every broadcast text: the lookup a Say step's lines pick from (✏ and "✚ New text…" open
+ *  the Texts editor), and how each is said (its `chat_type`). */
+export type Texts = { lookup: Lookup; chat: Map<number, number> };
+
+/** The texts as last read (`script.texts`), and the history they were read at. */
+let texts: { at: number; read: Promise<Texts> } | null = null;
+
+/** Every broadcast text (null until read), read again when the history moves (the Texts
+ *  editor changes them). Every box shares one read. */
+export function useTexts(history: number): Texts | null {
+  const [got, setGot] = useState<{ at: number; all: Texts } | null>(null);
+  useEffect(() => {
+    if (got?.at === history) return;
+    if (texts?.at !== history)
+      texts = {
+        at: history,
+        read: call<[number, string, number][]>("script.texts", {}).then((all) => ({
+          lookup: new Lookup(all.map(([id, words]) => [id, words]), TARGETS.text),
+          chat: new Map(all.map(([id, , chat]) => [id, chat])),
+        })),
+      };
+    let live = true;
+    texts.read.then(
+      (all) => live && setGot({ at: history, all }),
+      (e: Error) => notify(`Reading the texts: ${e.message}`),
+    );
+    return () => void (live = false);
+  }, [history, got]);
+  return got?.all ?? null;
+}
+
 /** The names a step's id values are looked up in, by kind. */
 export type ScriptNames = Record<string, Lookup>;
+
+const GENERIC = "generic_scripts";
+
+/** The generic scripts (`script.index`), read again when the history moves: [id, name]. */
+function useGenericScripts(history: number): [number, string][] {
+  const [got, setGot] = useState<{ at: number; all: [number, string][] } | null>(null);
+  useEffect(() => {
+    if (got?.at === history) return;
+    let live = true;
+    call<[number, number, string, number, string][]>("script.index", { table: GENERIC }).then(
+      (all) => live && setGot({ at: history, all: all.map(([id, , note, , first]) => [id, note || first || "(no note)"]) }),
+      (e: Error) => notify(`Reading the generic scripts: ${e.message}`),
+    );
+    return () => void (live = false);
+  }, [history, got]);
+  return got?.all ?? [];
+}
+
+/** A generic script id's ✏ opens it in the Scripts window (its key: the table's place in
+ *  forge's list of tables, then the id) and ✚ New makes one there. */
+function genericTarget(cmds: Commands | null): Opens | undefined {
+  const at = cmds?.tables.findIndex((t) => t.table === GENERIC) ?? -1;
+  if (at < 0) return undefined;
+  return { window: "scripts", thing: "script", props: (id) => ({ id: (at + 1) * 100_000_000 + id }) };
+}
 
 /** Every name a step may show (each topic is followed while a script box is open). */
 export function useScriptNames(): ScriptNames {
@@ -85,6 +145,11 @@ export function useScriptNames(): ScriptNames {
   const factions = useFactionNames();
   const displays = useCreatureDisplayNames();
   const objects = useTopic<[number, string][]>("names.objects");
+  const history = useTopic<AppState>("app")?.history ?? 0;
+  const cmds = useCommands();
+  const generic = useGenericScripts(history);
+  const spellLists = useIndex("spells", history, true);
+  const texts = useTexts(history);
   return useMemo(
     () => ({
       spell: dbc.spells,
@@ -95,15 +160,19 @@ export function useScriptNames(): ScriptNames {
       display: displays.lookup,
       emote: new Lookup(dbc.emotes),
       object: new Lookup(objects ?? [], TARGETS.gameobject),
+      script: new Lookup(generic, genericTarget(cmds)),
+      // Spell lists are edited inside their creature: no window to open.
+      spell_list: new Lookup((spellLists ?? []).map((l) => [l.id, l.first || `${l.rows} spells`])),
+      text: texts?.lookup ?? new Lookup([], TARGETS.text),
     }),
-    [dbc, creatures, quests, items, factions, displays, objects],
+    [dbc, creatures, quests, items, factions, displays, objects, generic, cmds, spellLists, texts],
   );
 }
 
 // ── A script in the record's side ──────────────────────────────────────────────────────────
 
 /** A script as forge reads it (`script.read`). */
-type Raw = { table: string; id: number; record: WireRecord; users: [string, number, string][]; elsewhere: [number, number][]; next_broadcast: number };
+type Raw = { table: string; id: number; record: WireRecord; users: [string, number, string][] };
 
 /** One script read for the record: as read, as edited, who runs it. */
 export type Script = {
@@ -113,9 +182,6 @@ export type Script = {
   edit: RecordData;
   /** What runs it: [what, id, a line naming it]. */
   users: [string, number, string][];
-  /** How many places outside it show each of its texts. */
-  elsewhere: Map<number, number>;
-  nextBroadcast: number;
   /** Not saved yet: an id handed out for a new script, or a copy just for this record. */
   isNew: boolean;
   /** One others run too: true = change it for all of them (asked once). */
@@ -154,8 +220,6 @@ export async function readScript(c: Ctx<any>, table: string, id: number, isNew =
     read,
     edit: structuredClone(read),
     users: raw.users,
-    elsewhere: new Map(raw.elsewhere),
-    nextBroadcast: raw.next_broadcast,
     isNew,
     forAll: false,
   };
@@ -184,10 +248,14 @@ export function setScript(c: Ctx<any>, table: string, id: number, fn: (s: Script
 
 /** Why script `id` of `table` (its rows as edited: `d`) can't be saved. */
 export function stepsBlocker(table: string, id: number, d: RecordData): string | null {
+  // "quest start script 176", "AI event script 44802" (an acronym keeps its capitals).
+  const what = () => `${tableTitle(commands, table).replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())} ${id}`;
   for (const r of rows(d, table)) {
-    if (int(r, "command") === SAY && ["dataint", "dataint2", "dataint3", "dataint4"].every((x) => int(r, x) === 0)) {
-      return `A Say step of ${tableTitle(commands, table).toLowerCase()} ${id} has no words`;
-    }
+    if (int(r, "command") !== SAY) continue;
+    const lines = SAY_LINES.map((x) => int(r, x));
+    if (lines.every((b) => b === 0)) return `A Say step of ${what()} has no line`;
+    // A line with nothing picked before one with a text.
+    if (lines.some((b, k) => b === 0 && lines.slice(k + 1).some((x) => x !== 0))) return `A Say step of ${what()} has an empty line`;
   }
   return null;
 }

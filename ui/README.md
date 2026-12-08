@@ -31,7 +31,7 @@ saying what it holds.
 src/
   main.tsx            start: windows, keys, the bridge
   bridge.ts           talking to forge: call(), send(), on(), useTopic() (the Bridge)
-  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-factions.ts, mock-scripts.ts, mock-shell.ts)
+  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-factions.ts, mock-scripts.ts (+ texts), mock-shell.ts)
   data/record.ts      a record's rows and typed values (int, float, text, setInt, …)
   data/names.ts       names every editor looks ids up in (spells, factions, quests, locks, lists)
   data/targets.ts     every editor an id can open (TARGETS): a new editor adds its line here
@@ -45,12 +45,12 @@ src/
                       Menu + MenuItem + SubMenu (the bar's dropdowns and their fly-outs)
     boxes.tsx         NumberBox, TextBox, Slider, Choice (+ options(pairs)), IdBox (🔍), NextFreeId, Lookup,
                       MoneyBox (g/s/c), Tags (flags), Check, SearchBox (every search)
-    layout.tsx        FieldRow, Section, Other, Tabs + Find a field
+    layout.tsx        FieldRow, FieldBlock (name above, full width), Section, Other, Tabs + Find a field
     listbox.tsx       ListBox + Col: anything holding several things (aside: a panel beside
                       the rows, about the `marked` one)
     opener.tsx        what an id opens: Target (its editor), ✏ after the name and "✚ New …"
                       at the end of its search (a Lookup made with a Target)
-    recordlist.tsx    RecordList: an editor's searchable list on the left
+    recordlist.tsx    RecordList: an editor's searchable list on the left (id column, name)
     windows.tsx       the window manager (Windows: defineWindow, openWindow, the leave guard),
                       Window, Modal, Submit, ask() prompts (Prompts), the loading cover
     toasts.tsx        notify("…") (Toasts)
@@ -85,7 +85,8 @@ src/
     wizard.tsx        the one-page "✚ New …" wizard: useWizard(key, p) + <Wizard> (the id row,
                       Cancel and ✚ Create are its; an editor gives only its fields)
     links.tsx         ✏ into another editor: openRecord(c, "items", id); <QuestLines>, the
-                      "Starts / Ends / … objective" lines of a record's Quests section
+                      "Starts / Ends / … objective" lines of a record's Quests section;
+                      <UserLines>, what uses a record (a script's Run by, a text's Used by)
     slots.tsx         repeated column slots as a list box (damage 1–5, stats 1–10, spells 1–5)
     settle.ts         useReading(): "still reading", so a record switches in one go
     delete.tsx        "🗑 Delete …": what goes, what stays, what blocks it
@@ -109,11 +110,14 @@ src/
     spells.tsx        a creature's spell list (8 slots: spell, chance, target, timing)
     ai.tsx            a creature's AI events (EventAI: when, how often, what each does)
     broadcast.tsx     broadcast texts (the words creatures say): new, copied, Words in place
+                      (gossip's; scripts pick texts, the Texts editor writes them)
     scripts/          a script in place (ScriptBox: Custom │ Shared…, its steps): index.tsx,
                       steps (the list box, the inspector beside it), step (a step's line,
-                      `sentence`, and its `Inspector`), shared (what a step can
-                      do, the side, scriptsAttachment; ScriptLink and useScriptsRead for a
-                      line that opens one)
+                      `actionName`, and its `Inspector`: `IdSlots` = a Say step's Lines (text
+                      ids, ✏ into the Texts editor) and a pick-by-chance command's slots),
+                      shared (what a step can do, every text (useTexts), the generic script,
+                      spell list and text lookups, the side, scriptsAttachment; ScriptLink and
+                      useScriptsRead for a line that opens one)
   editors/            one folder per editor
     <kind>/index.tsx  the window: one defineEditor
     <kind>/shared.tsx what forge sends, the names, the kind's rules
@@ -129,6 +133,8 @@ src/
     quest/            + general, startEnd, requirements, objectives, rewards, more; its
                       wizard is the six-step New quest
     script/           every script of every table (its id is table + id packed: shownId)
+    text/             broadcast texts: words, how and in what language, emotes, translations,
+                      and who shows each (Used by)
   shell/              forge's own shell (not editors)
     bar.tsx           the bar at the top: Edit ▾, World ▾, Windows ▾ (Editors ⏵, Minimap,
                       Settings…), Help ▾, where the camera is, Changes (N), ▶ ↻ ■

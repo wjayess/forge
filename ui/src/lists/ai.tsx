@@ -7,10 +7,11 @@
 //
 //   <AiEventsBox h={host} ai={ai_name} useEventAi={…} spells={lookup} />
 
-import { ReactNode, useState } from "react";
+import { Fragment, ReactNode, useRef, useState } from "react";
 import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setPair, setText, trim } from "../data/record";
-import { Copy } from "../kit/basics";
+import { Copy, Cut } from "../kit/basics";
 import { Check, Choice, IdBox, Lookup, NumberBox, Tags } from "../kit/boxes";
+import { useScrollTo } from "../kit/layout";
 import { Col, ListBox } from "../kit/listbox";
 import { editTop, Host, kindBlockers, ListWaiting, useTopList } from "./attached";
 import { ScriptBox, ScriptLink, useScriptsRead } from "./scripts";
@@ -103,6 +104,8 @@ const COLUMNS: Col[] = [
   },
   {
     heading: "Limits",
+    // Its flags wrap rather than push Does off the box.
+    most: 240,
     help: "Runs one script at random: only one of its three scripts runs.\nNot while casting: waits while the creature casts.\nCooldown only if it worked: the repeat timer restarts only when a script ran.\nDebug builds only: never on a normal server.\n\nnot in: the phases (set by its scripts) in which it never happens.\nonly if: a conditions id that must hold; 0 = none.",
   },
 ];
@@ -126,6 +129,9 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
   const [open, setOpen] = useState<[number, number] | null>(null);
   // Every action's script is read, for its line in Does.
   useScriptsRead(h.c, SCRIPTS, events.flatMap((r) => ACTIONS.map((k) => int(r, action(k)))));
+  // An action opened (⏵ or + Action) scrolls its steps' box into view.
+  const openRef = useRef<HTMLDivElement>(null);
+  useScrollTo(openRef, open && open.join(":"));
   const runs = props.ai === "EventAI";
   if (!runs && events.length === 0) return null;
   if (!a) return <ListWaiting title="AI events" failed={failed} />;
@@ -197,24 +203,27 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
           }
         />
         {!type && <span className="amber">An event type forge doesn't know: its values are in the table.</span>}
-        {type?.params.map(([n, label, kind]) => (
-          <span className="row nowrap" key={n}>
-            <span className="weak">{label}</span>
-            {value(r, i, n, kind)}
-          </span>
-        ))}
-        {type?.first !== undefined && (
-          <span className="row nowrap">
-            <span>first after</span>
-            {pair(r, i, type.first)}
-          </span>
-        )}
-        {type?.repeat !== undefined && (
-          <span className="row nowrap">
-            <Check value={(flags & REPEATS) !== 0} label={flags & REPEATS ? "repeats every" : "repeats"} onChange={(on) => set(i, "event_flags", on ? flags | REPEATS : flags & ~REPEATS)} />
-            {(flags & REPEATS) !== 0 && pair(r, i, type.repeat)}
-          </span>
-        )}
+        {/* The type's values and its timers: names in one column, boxes lined up in the next. */}
+        <span className="lb-pairs">
+          {type?.params.map(([n, label, kind]) => (
+            <Fragment key={n}>
+              <span className="weak">{label}</span>
+              <span className="row nowrap">{value(r, i, n, kind)}</span>
+            </Fragment>
+          ))}
+          {type?.first !== undefined && (
+            <>
+              <span>first after</span>
+              <span className="row nowrap">{pair(r, i, type.first)}</span>
+            </>
+          )}
+          {type?.repeat !== undefined && (
+            <>
+              <Check value={(flags & REPEATS) !== 0} label={flags & REPEATS ? "repeats every" : "repeats"} onChange={(on) => set(i, "event_flags", on ? flags | REPEATS : flags & ~REPEATS)} />
+              <span className="row nowrap">{(flags & REPEATS) !== 0 && pair(r, i, type.repeat)}</span>
+            </>
+          )}
+        </span>
       </span>,
       <span className="row nowrap" key="chance">
         <NumberBox width={50} value={int(r, "event_chance")} min={0} max={100} onChange={(x) => set(i, "event_chance", x)} />%
@@ -246,7 +255,7 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
         <span className="row nowrap">
           <span className="weak">only if</span>
           <NumberBox width={80} value={cond} min={0} max={16777215} onChange={(x) => set(i, "condition_id", x)} />
-          <span className="weak">{cond === 0 ? "none" : (a.loaded.ai?.conditions[String(cond)] ?? "(read when the creature is opened again)")}</span>
+          <Cut className="weak">{cond === 0 ? "none" : (a.loaded.ai?.conditions[String(cond)] ?? "(read when the creature is opened again)")}</Cut>
         </span>
       </span>,
     ];
@@ -255,7 +264,7 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
   const openAt = open ? events.findIndex((r) => int(r, "id") === open[0]) : -1;
   const openBox =
     open && openAt >= 0 ? (
-      <div className="indent">
+      <div className="indent" ref={openRef}>
         <ScriptBox
           c={h.c}
           me={h.me}
