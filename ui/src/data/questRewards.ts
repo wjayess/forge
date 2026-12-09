@@ -6,7 +6,9 @@
 // has the designer pick it ("Importance") and the rest follows Blizzard's numbers:
 // - XP = xp[level][step];
 // - money instead of XP at max level = max_money[level][step];
-// - money is None or a multiple of the level's usual amount (usual_money);
+// - money is typed: Blizzard's own amounts vary (half its quests of a level share one), so
+//   Suggest only offers the level's usual amount (usual_money); the wizard still picks a
+//   multiple of it;
 // - "Blizzard quests like this" (`like`): how Blizzard's quests of the same shape were rewarded.
 // A stored value off these tables is "Unusual" and kept until one is picked.
 
@@ -74,6 +76,12 @@ function roundMoney(c: number): number {
 export function usualMoney(t: RewardTables, level: number): number | null {
   const l = levelRow(level);
   return l === null ? null : (t.usual_money[l] ?? null);
+}
+
+/** What Suggest puts in: the level's usual amount, rounded as Blizzard's are. */
+export function suggestedMoney(t: RewardTables, level: number): number | null {
+  const u = usualMoney(t, level);
+  return u === null ? null : roundMoney(u);
 }
 
 export function money(t: RewardTables, level: number, choice: number): number | null {

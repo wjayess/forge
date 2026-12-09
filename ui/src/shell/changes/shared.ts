@@ -17,8 +17,8 @@ export type Rec = { key: string; title: string; time: number; changes: Change[];
 /** A row changed outside forge. `clash`: forge changed that column too (it is in the changes
  *  folder). `update`: a VMaNGOS update forge ran changed it, on a record you changed. */
 export type Outside = { token: string; what: string; how: string; detail: string; clash: boolean; update: boolean };
-/** The VMaNGOS updates the world database hasn't had: each `[id, what it says it does]`. */
-export type Updates = { folder: string | null; error: string; running: string; pending: [string, string][] };
+/** The VMaNGOS updates the server's databases haven't had: each `[id, database, what it says it does]`. */
+export type Updates = { folder: string | null; error: string; running: string; pending: [string, string, string][] };
 /** forge's copy of the world database's rows: when it was taken (seconds since 1970) and its size. */
 export type Snapshot = { taken: number; rows: number; tables: number };
 export type Changes = {

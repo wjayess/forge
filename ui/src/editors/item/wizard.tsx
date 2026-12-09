@@ -29,7 +29,7 @@ export function NewItem(p: WizardProps & { n: Names }) {
   const blocker = v.name.trim() === "" ? "Give it a name" : v.display_id === 0 ? "Pick its model (a display)" : null;
   const subs = n.subs(v.class);
   return (
-    <Wizard title="New item" noun="item" w={w} p={p} blocker={blocker} after="Stats, damage, spells and prices are set in the editor afterwards." onCreate={() => w.create({ ...v, like: src ? p.openId : null })}>
+    <Wizard noun="item" name={v.name} w={w} p={p} blocker={blocker} after="Stats, damage, spells and prices are set in the editor afterwards." onCreate={() => w.create({ ...v, like: src ? p.openId : null })}>
       <FieldRow name="Name" help="The item's name, in its quality's colour.">
         <TextBox value={v.name} onChange={(x) => set("name", x)} />
       </FieldRow>

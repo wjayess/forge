@@ -70,13 +70,13 @@ function General({ s }: { s: Settings }) {
       <Section title="View">
         <div className="grid">
           <FieldRow name="Resolution" help="forge's window size. The screen's own resolution maximizes it; any other is a window of that size in the middle of the screen.">
-            <Choice value={current} width={240} options={sizes.map((r, i) => ({ value: i, label: text(r) }))} onChange={(i) => set("resolution", sizes[i])} />
+            <Choice value={current} options={sizes.map((r, i) => ({ value: i, label: text(r) }))} onChange={(i) => set("resolution", sizes[i])} />
           </FieldRow>
           <FieldRow name="View distance" help="Spawns closer than this show their models and names.">
             <SavedSlider value={s.view_distance} min={50} max={600} unit="yd" onSave={(v) => set("view_distance", v)} />
           </FieldRow>
           <FieldRow name="Max FPS" help={"No cap: frames follow the display's refresh (smoothest).\nA cap that doesn't divide the refresh rate makes motion stutter."}>
-            <Choice value={s.max_fps} width={240} options={FPS} onChange={(v) => set("max_fps", v)} />
+            <Choice value={s.max_fps} options={FPS} onChange={(v) => set("max_fps", v)} />
           </FieldRow>
         </div>
       </Section>

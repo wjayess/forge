@@ -29,6 +29,9 @@ pub struct Session {
     pub(super) items: HashMap<u32, (u32, u8, u8)>,
     /// The icons of item looks, once read (the item catalog carries them).
     pub(super) item_icons: Option<Arc<Vec<(u32, String)>>>,
+    /// What names every condition, and the history's write count it was read at (read again
+    /// once anything is written, or when the Conditions editor asks for its list).
+    pub(super) named_conditions: Option<(u64, crate::records::conditions::NamedBy)>,
     pub(super) watch: Watch,
     /// The server's map files read for Find spawn's areas.
     pub(super) areas: crate::world::server_areas::ServerAreas,
@@ -92,9 +95,9 @@ pub(super) struct Watch {
     /// The rows a VMaNGOS update changed (on records forge has changes for), by token: the
     /// snapshot has them as the update left them.
     pub(super) updated: HashSet<String>,
-    /// The VMaNGOS updates not run yet, and the folder they were read from.
+    /// The VMaNGOS updates not run yet, and where they were read from and run.
     pub(super) updates: UpdatesState,
-    pub(super) updates_folder: Option<std::path::PathBuf>,
+    pub(super) updates_from: Option<crate::changes::updates::Updates>,
 }
 
 impl Session {
@@ -121,7 +124,7 @@ impl Session {
             job: 0,
             updated: HashSet::new(),
             updates: UpdatesState::default(),
-            updates_folder: None,
+            updates_from: None,
         };
         let history = History::new(&cfg.world_db, &folder.root, applied).map_err(|e| e.to_string())?.with_client(folder.client());
         let mut s = Session {
@@ -137,6 +140,7 @@ impl Session {
             equipment: HashMap::new(),
             items: HashMap::new(),
             item_icons: None,
+            named_conditions: None,
             watch,
             areas: Default::default(),
             tx,

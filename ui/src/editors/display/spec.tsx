@@ -5,34 +5,30 @@ import { call } from "../../bridge";
 import { float, int, newRow, RecordData, Row, rows, rowsMut, sameRow, setInt, setText, text, trim, fromWire } from "../../data/record";
 import type { EditorSpec, Loaded } from "../../editor/spec";
 import { EditMark, Warn } from "../../kit/basics";
-import { PickMenu } from "../../kit/boxes";
+import { Lookup, PickMenu } from "../../kit/boxes";
 import { ListBox } from "../../kit/listbox";
 import { ask, openWindow } from "../../kit/windows";
 import { ADDON, addonRow, C, EXTRA, Extra, followBake, From, INFO, Names, PREVIEW_HELP, RACES, raceSexOf, RC, sharedLookChanged, SLOTS } from "./shared";
 import { NewDisplay } from "./wizard";
 
-export function spec(n: Names, st: { lookChoice: boolean | null; setLookChoice(v: boolean | null): void; from(): From | null; saved(how: string): void; loadedId(id: number): void }): Omit<EditorSpec<Extra>, "key"> {
+export function spec(n: Names, st: { bloods: Lookup; lookChoice: boolean | null; setLookChoice(v: boolean | null): void; from(): From | null; saved(how: string): void; loadedId(id: number): void }): Omit<EditorSpec<Extra>, "key"> {
   const modelName = (c: C) => n.models.name(int(rows(c.rec, INFO)[0] ?? {}, "ModelID")) ?? "no model";
   const look = (c: RC) => n.looks.get(`${int(c.row, "Race")}/${int(c.row, "Sex")}`);
   const most = (pairs: [number, number][], key: number) => pairs.find(([k]) => k === key)?.[1] ?? Math.max(0, ...pairs.map(([, x]) => x));
   const baked = (c: RC) => text(c.row, "BakeName") !== "";
 
-  const voiceButtons = (c: RC) => {
+  // ▶ after the voice: one of its lines (hello, goodbye or annoyed) at random.
+  const playVoice = (c: RC) => {
     const v = n.voice.get(int(c.row, "NPCSoundID"));
-    if (!v) return null;
+    const kits = v ? [v.hello, v.goodbye, v.pissed].filter((k) => n.kits.has(k)) : [];
     return (
-      <>
-        {([["Hello", v.hello], ["Goodbye", v.goodbye], ["Annoyed", v.pissed]] as [string, number][]).map(([what, kit]) => (
-          <button
-            key={what}
-            disabled={!n.kits.has(kit)}
-            title={n.kits.has(kit) ? `Play its ${what.toLowerCase()} line` : "It has no such line"}
-            onClick={() => void call("sound.kit", { kit })}
-          >
-            ▶ {what}
-          </button>
-        ))}
-      </>
+      <button
+        disabled={!kits.length}
+        title={kits.length ? "Play one of its lines" : "It has no lines"}
+        onClick={() => void call("sound.kit", { kit: kits[Math.floor(Math.random() * kits.length)] })}
+      >
+        ▶
+      </button>
     );
   };
 
@@ -241,7 +237,7 @@ export function spec(n: Names, st: { lookChoice: boolean | null; setLookChoice(v
                   return Math.abs(own - 1) > 0.001 ? `× the model's ${trim(own)} = ${trim(own * float(c.row, "CreatureModelScale"))}` : null;
                 },
               },
-              { kind: "choice", col: "NPCSoundID", options: n.voices, under: voiceButtons, label: "Click voice", help: "What players hear when they click a creature wearing this display: a greeting, a goodbye when they close its window, and an annoyed line when they keep clicking. ▶ plays one of each (the game picks one of several at random)." },
+              { kind: "choice", col: "NPCSoundID", options: n.voices, note: playVoice, label: "Click voice", help: "What players hear when they click a creature wearing this display: a greeting, a goodbye when they close its window, and an annoyed line when they keep clicking. ▶ plays one of them at random." },
               { kind: "int", col: "CreatureModelAlpha", rare: true, label: "Opacity", help: "How solid it's drawn: 255 = solid, 0 = invisible, in between see-through (ghosts, spirits). forge's world and preview draw every creature solid." },
               { kind: "choice", col: "SoundID", options: n.soundSets, rare: true, label: "Combat sounds", help: "The sounds it makes in a fight: attacks, getting hit, dying, its footsteps. \"The model's own\" uses the sounds that come with the model; any other borrows another model's." },
               {
@@ -252,7 +248,7 @@ export function spec(n: Names, st: { lookChoice: boolean | null; setLookChoice(v
                 help: "How heavy it sounds when it walks and when it falls dead (the size of its footsteps and death thud). −1 = the model's own.",
                 options: [-1, 0, 1, 2, 3, 4].map((value, i) => ({ value, label: ["The model's own", "Small", "Medium", "Large", "Giant", "Colossal"][i] })),
               },
-              { kind: "int", col: "BloodLevel", rare: true, label: "Blood", help: "Which blood it bleeds when hit (a UnitBloodLevels.dbc row). 0 = the model's own." },
+              { kind: "id", col: "BloodLevel", lookup: st.bloods, zero: "The model's own", rare: true, label: "Blood", help: "Which blood it bleeds when hit (a UnitBloodLevels.dbc row), named by its colour. 0 = the model's own." },
             ],
             after: wornBy,
           },

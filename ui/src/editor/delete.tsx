@@ -9,6 +9,9 @@
 // delete takes and changes under it. What forge can't change here (conditions,
 // script steps, spells …) only blocks: Cancel alone. One history entry, so Undo brings
 // everything back.
+//
+// While anything blocks it, 🗑 Delete is greyed, its hover saying what (`useDeleteBlock`: the
+// plan is asked for shortly after a record opens, and again after each change).
 
 import { useEffect, useState } from "react";
 import { call } from "../bridge";
@@ -27,6 +30,41 @@ type Plan = {
   /** Quests deleted with it (it was their only objective). */
   quests: { entry: number; name: string; always: string[]; fixable: string[]; notes: string[] }[];
 };
+
+/** What stops record `id` of `kind` from being deleted, in a line for 🗑 Delete's hover
+ *  ("Can't be deleted: a script step names it (generic_scripts 12), and 3 more"), or null when
+ *  nothing does. Until forge has said, it can't be deleted either ("Checking…"), so neither 🗑
+ *  nor the Delete key acts on a record not yet checked. Asked for once the record has been
+ *  open a moment (stepping through the list asks nothing) and again when `history` moves. */
+export function useDeleteBlock(kind: string, id: number | null, history: number, on: boolean): string | null {
+  const [block, setBlock] = useState<{ id: number; history: number; text: string | null } | null>(null);
+  useEffect(() => {
+    if (!on || id === null) return;
+    let live = true;
+    const later = setTimeout(() => {
+      call<Plan>(`${kind}.plan_delete`, { id }).then(
+        (plan) => live && setBlock({ id, history, text: blockLine([...plan.blockers]) }),
+        (e: Error) => live && setBlock({ id, history, text: `Can't be deleted: ${e.message}` }),
+      );
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(later);
+    };
+  }, [kind, id, history, on]);
+  if (!on || id === null) return null;
+  return block && block.id === id && block.history === history ? block.text : "Checking whether it can be deleted…";
+}
+
+/** The first blocker, and how many more. */
+function blockLine(blockers: string[]): string | null {
+  const first = blockers[0]?.replace(/\.$/, "");
+  if (!first) return null;
+  const more = blockers.length - 1;
+  // "A script step…" reads on as "a script step…"; "AI event…" stays as it is.
+  const lead = /^[A-Z][a-z]/.test(first) ? first.charAt(0).toLowerCase() + first.slice(1) : first;
+  return `Can't be deleted: ${lead}${more > 0 ? `, and ${more} more` : ""}`;
+}
 
 export function DeletePrompt(props: { kind: string; noun: string; id: number; onClose(): void; onDeleted(): void }) {
   const { noun } = props;

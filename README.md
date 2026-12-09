@@ -111,14 +111,18 @@ One bar at the top, the world under it, a status bar at the bottom:
 - **World ▾**: add / snap / delete a spawn; Find spawn, a box for a position (`x y z [map]`),
   the cities and your saved places; what's shown (creatures, gameobjects, names).
 - **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays, Factions, Scripts,
-  Texts),
+  Texts, Conditions),
   Minimap, Settings… (General, Keybinds, Folders, Database, Servers). In any editor, an id
   that names a record (an item, a creature, a faction…) has ✏ to open it in its editor, and
   its search ends with "✚ New …". Readable text (a book, a letter, a plaque) is edited in
   place, page by page; a faction is saved to the server and the client together. A script
   (what an AI event, a quest, a gossip line, a spell list's spell or an object's event does)
   is a list of steps edited beside what runs it; Scripts lists every one. A Say step picks
-  its lines from every text there is; Texts edits their words and shows who says each.
+  its lines from every text there is; Texts edits their words and shows who says each. A
+  condition (the check a loot row, a gossip line, an AI event, a script step or a quest
+  names) shows what it checks in words wherever it is named; Conditions edits each, shows
+  what names it, and on a change to one others name too asks whether it's for all of them or
+  just the one you came from.
 - **Help ▾**: Controls… (every key, in Settings › Keybinds).
 - Then where the camera is (click for map, zone, position, facing and tile, each copyable),
   **Changes** and the ▶ ↻ ■ buttons.
@@ -133,9 +137,9 @@ One bar at the top, the world under it, a status bar at the bottom:
   forge finds those with a snapshot of the database, kept beside `forge.toml`: it checks
   each time it connects and when you press **Check** (on a record you changed too, the
   other columns); **New snapshot** accepts everything as it is now. **VMaNGOS updates**:
-  **Import** runs the world database's updates from the VMaNGOS source's `sql/migrations`
-  that haven't run yet, then lists only the rows they changed on records you changed
-  (Keep or Discard each); the rest is accepted. The changes folder is plain text files: keep its history with your own git if
+  **Import** runs the updates from the VMaNGOS source's `sql/migrations` that haven't run
+  yet, each on its database (world, characters, logon, logs), then lists only the world
+  rows they changed on records you changed (Keep or Discard each); the rest is accepted. The changes folder is plain text files: keep its history with your own git if
   you want one.
 - **▶ Play**: starts the login server and the server if they're off, then the game.
   **↻ Restart**: restarts the server and the game, and puts you back on the character you

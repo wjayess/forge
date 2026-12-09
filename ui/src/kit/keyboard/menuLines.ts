@@ -1,8 +1,12 @@
 // Lists picked from with the keyboard: a menu (any popover with lines) or a list marked
 // `data-keylist` (Find spawn). ↓ / ↑ from its search, or with nothing typed in, light a line
-// (`hot`); Enter or Space takes it; typing goes back to the search.
+// (`hot`; past the last or first it goes round: wrap.ts); Enter or Space takes it; typing
+// goes back to the search. A `pinned` line (an id
+// box's "✚ New …", above its matches) is reached with the arrows, never by Enter in the search
+// or the first ↓ while a match is there.
 
 import { typeInto, TypingBox } from "./page";
+import { lineAfter } from "./wrap";
 
 class MenuLines {
   /** The search the lit line was reached from: typing goes back into it. */
@@ -19,6 +23,11 @@ class MenuLines {
   /** Its lines that can be taken, as shown. */
   private lines(list: HTMLElement): HTMLElement[] {
     return [...list.querySelectorAll<HTMLElement>(".menu-item:not(.off)")].filter((e) => e.offsetParent !== null);
+  }
+
+  /** Where a list starts: its first line that isn't pinned (the first line when all are). */
+  private first(all: HTMLElement[]): number {
+    return Math.max(0, all.findIndex((e) => !e.classList.contains("pinned")));
   }
 
   /** No line is lit any more. */
@@ -50,7 +59,7 @@ class MenuLines {
         // (`.on`: the line after or before it), else the first or last line.
         const on = list.querySelector<HTMLElement>(".menu-item.on");
         const from = hot && !search ? all.indexOf(hot) : on ? all.indexOf(on) : -1;
-        const next = from < 0 ? (down ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, from + (down ? 1 : -1)));
+        const next = from < 0 ? (down ? this.first(all) : all.length - 1) : lineAfter(all.length, from, down);
         this.light(all[next], search);
       }
       // An open menu keeps ↑ / ↓ to itself even when it has no lines.
@@ -69,7 +78,7 @@ class MenuLines {
       // nothing else hears it).
       e.preventDefault();
       e.stopPropagation();
-      this.light(all[0], search);
+      this.light(all[this.first(all)], search);
       return true;
     }
     if (hot && !box && (e.key.length === 1 || e.key === "Backspace") && this.searchedFrom?.isConnected) {

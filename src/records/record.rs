@@ -92,6 +92,12 @@ pub fn int(row: &Row, column: &str) -> i64 {
     }
 }
 
+/// A FLOAT as it reads: the shortest decimal that is still the same 32-bit number (1.02,
+/// where its bits widened to 64 would read 1.0199999809265137).
+pub fn plain(f: f32) -> f64 {
+    f.to_string().parse().unwrap_or(f64::from(f))
+}
+
 pub fn float(row: &Row, column: &str) -> f64 {
     match get(row, column) {
         Some(Value::Float(f)) => *f as f64,

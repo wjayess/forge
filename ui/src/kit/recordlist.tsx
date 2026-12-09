@@ -5,7 +5,7 @@
 import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cut } from "./basics";
 import { SearchBox } from "./boxes";
-import { claimArrows } from "./keyboard";
+import { claimArrows, lineAfter } from "./keyboard";
 
 export type ListItem = {
   id: number;
@@ -122,7 +122,7 @@ export function RecordList(props: {
   step.current = (down: boolean) => {
     if (shown.length === 0) return;
     const i = shown.findIndex((it) => it.id === lit);
-    const next = i < 0 ? (down ? 0 : shown.length - 1) : Math.max(0, Math.min(shown.length - 1, i + (down ? 1 : -1)));
+    const next = i < 0 ? (down ? 0 : shown.length - 1) : lineAfter(shown.length, i, down);
     if (next !== i) light(next);
   };
   const keys = useRef({ open, moving, arrows: props.arrows });
@@ -174,7 +174,7 @@ export function RecordList(props: {
           e.currentTarget.blur();
           const down = e.key === "ArrowDown";
           const from = shown.findIndex((it) => it.id === props.selected);
-          light(from < 0 ? (down ? 0 : shown.length - 1) : Math.max(0, Math.min(shown.length - 1, from + (down ? 1 : -1))));
+          light(from < 0 ? (down ? 0 : shown.length - 1) : lineAfter(shown.length, from, down));
         }}
       />
       {!query.trim() && props.first}

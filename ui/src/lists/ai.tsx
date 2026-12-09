@@ -9,7 +9,8 @@
 
 import { Fragment, ReactNode, useRef, useState } from "react";
 import { int, newRow, RecordData, Row, rows, rowsMut, setInt, setPair, setText, trim } from "../data/record";
-import { Copy, Cut } from "../kit/basics";
+import { ConditionBox, conditionFrom } from "../editor/condition";
+import { Copy } from "../kit/basics";
 import { Check, Choice, IdBox, Lookup, NumberBox, Tags } from "../kit/boxes";
 import { useScrollTo } from "../kit/layout";
 import { Col, ListBox } from "../kit/listbox";
@@ -106,7 +107,7 @@ const COLUMNS: Col[] = [
     heading: "Limits",
     // Its flags wrap rather than push Does off the box.
     most: 240,
-    help: "Runs one script at random: only one of its three scripts runs.\nNot while casting: waits while the creature casts.\nCooldown only if it worked: the repeat timer restarts only when a script ran.\nDebug builds only: never on a normal server.\n\nnot in: the phases (set by its scripts) in which it never happens.\nonly if: a conditions id that must hold; 0 = none.",
+    help: "Runs one script at random: only one of its three scripts runs.\nNot while casting: waits while the creature casts.\nCooldown only if it worked: the repeat timer restarts only when a script ran.\nDebug builds only: never on a normal server.\n\nnot in: the phases (set by its scripts) in which it never happens.\nonly if: a condition that must hold for it to happen (✏ opens it in the Conditions editor); 0 = none.",
   },
 ];
 
@@ -147,7 +148,6 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
     const box = (n: number, v: number) => (
       <NumberBox
         decimal
-        width={60}
         value={Number(trim(v / 1000))}
         min={0}
         max={2147483}
@@ -167,7 +167,7 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
     if (kind === "pct")
       return (
         <>
-          <NumberBox width={50} value={v} min={0} max={100} onChange={(x) => set(i, p(n), x)} onDone={(x) => edit((l) => setPair(l[i], p(n), x, p(2), p(1)))} />%
+          <NumberBox value={v} min={0} max={100} onChange={(x) => set(i, p(n), x)} onDone={(x) => edit((l) => setPair(l[i], p(n), x, p(2), p(1)))} />%
         </>
       );
     if (kind === "spell") return <IdBox value={v} lookup={props.spells} onChange={(x) => set(i, p(n), x)} />;
@@ -177,7 +177,7 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
       if (!WHO[v]) options.push({ value: v, label: String(v) });
       return <Choice value={v} options={options} onChange={(x) => set(i, p(n), x)} />;
     }
-    return <NumberBox width={80} value={v} min={0} max={2147483647} onChange={(x) => set(i, p(n), x)} />;
+    return <NumberBox value={v} min={0} max={2147483647} onChange={(x) => set(i, p(n), x)} />;
   };
 
   const cells = (r: Row, i: number): ReactNode[] => {
@@ -226,7 +226,7 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
         </span>
       </span>,
       <span className="row nowrap" key="chance">
-        <NumberBox width={50} value={int(r, "event_chance")} min={0} max={100} onChange={(x) => set(i, "event_chance", x)} />%
+        <NumberBox value={int(r, "event_chance")} min={0} max={100} onChange={(x) => set(i, "event_chance", x)} />%
       </span>,
       <span className="lb-sub" key="does">
         {ACTIONS.filter((k) => int(r, action(k)) !== 0).map((k) => {
@@ -254,8 +254,7 @@ export function AiEventsBox(props: { h: Host; ai: string; useEventAi(): void; sp
         {(mask & ~0xff) !== 0 && <span className="amber">{`+ phases above 7 (mask 0x${(mask & ~0xff).toString(16)})`}</span>}
         <span className="row nowrap">
           <span className="weak">only if</span>
-          <NumberBox width={80} value={cond} min={0} max={16777215} onChange={(x) => set(i, "condition_id", x)} />
-          <Cut className="weak">{cond === 0 ? "none" : (a.loaded.ai?.conditions[String(cond)] ?? "(read when the creature is opened again)")}</Cut>
+          <ConditionBox value={cond} from={conditionFrom("creature_ai_events", r, "condition_id", `${h.name}'s AI event ${i + 1}`)} onChange={(x) => set(i, "condition_id", x)} />
         </span>
       </span>,
     ];

@@ -131,7 +131,7 @@ fn game_login(cfg: &ForgeConfig) -> Option<(String, String)> {
 fn who_is_in(cfg: &ForgeConfig, account: Option<String>) -> Receiver<Option<String>> {
     let db: DatabaseConfig = cfg.effective_db();
     let (characters, logins) = match &cfg.server_conf {
-        Some(Ok(c)) => (c.characters_db.clone(), c.login_db.clone()),
+        Some(Ok(c)) => (c.characters.as_ref().map(|d| d.name.clone()), c.logon.as_ref().map(|d| d.name.clone())),
         _ => (None, None),
     };
     let characters = characters.unwrap_or_else(|| "characters".into());

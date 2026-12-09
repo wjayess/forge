@@ -7,7 +7,7 @@ import { int, newRow, Row, rows, rowsMut, setInt } from "../../data/record";
 import { markSlot, Slots, SlotsBox, slotMarked } from "../../editor/slots";
 import { openRecord } from "../../editor/links";
 import { EditMark } from "../../kit/basics";
-import { Choice, IdBox, NumberBox, options } from "../../kit/boxes";
+import { Choice, IdBox, options } from "../../kit/boxes";
 import { Col, ListBox } from "../../kit/listbox";
 import { All, C, Drop, Id, Names, NpcGoTo, Num, row, rowCtx, setRow, State, T, TRIGGERS } from "./shared";
 
@@ -59,7 +59,7 @@ export function itemCells(c: C, all: All, id: string, count: string): ReactNode[
     <span className="row nowrap" key="i">
       <IdBox value={item} lookup={all.st.items} onChange={(v) => setRow(c, (x) => setInt(x, id, v))} />
     </span>,
-    <Num key="n" c={c} col={count} width={70} />,
+    <Num key="n" c={c} col={count} />,
   ];
 }
 
@@ -157,7 +157,6 @@ export function Objectives({ c, all }: { c: C; all: All }) {
           return [
             <Choice
               key="d"
-              width={110}
               value={object ? 1 : 0}
               options={options([[0, "Kill"], [1, "Use object"]])}
               onChange={(v) => {
@@ -170,7 +169,7 @@ export function Objectives({ c, all }: { c: C; all: All }) {
               <IdBox value={Math.abs(id)} lookup={object ? n.objects : st.creatures} onChange={(v) => setRow(c, (x) => setInt(x, col, object ? -v : v))} />
               <NpcGoTo c={c} id={Math.abs(id)} object={object} />
             </span>,
-            <Num key="n" c={c} col={`ReqCreatureOrGOCount${k}`} width={70} />,
+            <Num key="n" c={c} col={`ReqCreatureOrGOCount${k}`} />,
             <Id key="s" c={c} col={`ReqSpellCast${k}`} lookup={st.dbc.spells} />,
           ];
         }}
@@ -187,9 +186,9 @@ export function Objectives({ c, all }: { c: C; all: All }) {
         table={TRIGGERS}
         title="Explore"
         help="Area triggers the player must reach; the quest is done once they've been there."
-        columns={[{ heading: "Area trigger", help: "An areatrigger id (AreaTrigger.dbc): a spot in the world.", fill: true }]}
+        columns={[{ heading: "Area trigger", help: "An area trigger (AreaTrigger.dbc): a spot in the world, named by areatrigger_template.", fill: true }]}
         fresh={{ id: 0, quest: c.loaded.id }}
-        cells={(r, set) => [<NumberBox key="t" value={int(r, "id")} min={0} max={16777215} onChange={(v) => set((x) => setInt(x, "id", v))} />]}
+        cells={(r, set) => [<IdBox key="t" value={int(r, "id")} lookup={all.st.world.triggers} max={16777215} onChange={(v) => set((x) => setInt(x, "id", v))} />]}
       />
     </>
   );

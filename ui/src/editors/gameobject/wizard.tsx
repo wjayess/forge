@@ -27,7 +27,7 @@ export function NewGameobject(p: WizardProps & { n: Names; st: State }) {
   const blocker = v.name.trim() === "" ? "Give it a name" : v.display === 0 ? "Pick its model" : v.size <= 0 ? "Its size must be more than 0" : null;
   const started = src ? `Started from ${text(src, "name")} (${p.openId}): its type, model, size and faction` : picked ? `Model from ${picked.name}, selected in the world` : null;
   return (
-    <Wizard title="New gameobject" noun="gameobject" w={w} p={p} blocker={blocker} after="What it does (its type's settings), loot and quests are set in the editor afterwards." onCreate={() => w.create(v)}>
+    <Wizard noun="gameobject" name={v.name} w={w} p={p} blocker={blocker} after="What it does (its type's settings), loot and quests are set in the editor afterwards." onCreate={() => w.create(v)}>
       <FieldRow name="Name" help="What players see over it and in its tooltip.">
         <TextBox value={v.name} onChange={(x) => set("name", x)} />
       </FieldRow>

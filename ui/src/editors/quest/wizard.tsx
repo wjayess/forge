@@ -5,8 +5,9 @@ import { call, NEEDS_DATABASE } from "../../bridge";
 import * as R from "../../data/questRewards";
 import { ALLIANCE, HORDE } from "../../data/classes";
 import type { WizardProps } from "../../editor/spec";
+import { wizardTitle } from "../../editor/wizard";
 import { Help, Warn } from "../../kit/basics";
-import { Choice, IdBox, Lookup, moneyText, NextFreeId, NumberBox, TextArea, TextBox, options } from "../../kit/boxes";
+import { Choice, IdBox, Lookup, moneyText, NumberBox, TextArea, TextBox, options } from "../../kit/boxes";
 import { FieldRow, Label } from "../../kit/layout";
 import { Col, ListBox } from "../../kit/listbox";
 import { Modal, Submit } from "../../kit/windows";
@@ -50,7 +51,7 @@ function PairsBox(p: {
       columns={[p.what, { heading: "Count", help: "How many." }, ...(p.more ? [p.more[0]] : [])]}
       rows={p.list.map(([id, k], i) => [
         <IdBox key="i" value={id} lookup={p.lookup} onChange={(v) => put(i, 0, v)} />,
-        <NumberBox key="n" width={70} value={k} min={1} max={255} onChange={(v) => put(i, 1, v)} />,
+        <NumberBox key="n" value={k} min={1} max={255} onChange={(v) => put(i, 1, v)} />,
         ...(p.more ? [<span key="m">{p.more[1](id)}</span>] : []),
       ])}
       onAdd={() => p.set([...p.list, [0, 1]])}
@@ -65,7 +66,7 @@ function PairsBox(p: {
 function WhoPick({ v, set, n, st }: { v: Who2; set: (w: Who2) => void; n: Names; st: State }) {
   return (
     <span className="row">
-      <Choice width={90} value={v.object ? 1 : 0} options={options([[0, "NPC"], [1, "Object"]])} onChange={(k) => (k === 1) !== v.object && set({ object: k === 1, id: 0 })} />
+      <Choice value={v.object ? 1 : 0} options={options([[0, "NPC"], [1, "Object"]])} onChange={(k) => (k === 1) !== v.object && set({ object: k === 1, id: 0 })} />
       <IdBox value={v.id} lookup={v.object ? n.givers : st.creatures} onChange={(id) => set({ ...v, id })} />
     </span>
   );
@@ -227,21 +228,18 @@ export function NewQuest(p: WizardProps & { n: Names; st: State }) {
       <FieldRow name="Title" help="The quest's name, in the quest log and over the offer.">
         <TextBox value={v.title} onChange={(x) => set("title", x)} />
       </FieldRow>
-      <FieldRow name="Quest id" help="Its entry: the next free one, taken again when it's created.">
-        <NextFreeId id={id} />
-      </FieldRow>
       <FieldRow name="Quest level" help="The quest's level: its colour in the log and its XP.">
-        <NumberBox width={70} value={v.level} min={1} max={63} onChange={(x) => setV((o) => ({ ...o, level: x, min: o.minAuto ? Math.max(1, x - 4) : o.min }))} />
+        <NumberBox value={v.level} min={1} max={63} onChange={(x) => setV((o) => ({ ...o, level: x, min: o.minAuto ? Math.max(1, x - 4) : o.min }))} />
       </FieldRow>
       <FieldRow name="Min level" help="The lowest level that can take it. It follows the quest level minus 4, the game's usual gap, until you change it.">
-        <NumberBox width={70} value={v.min} min={1} max={63} onChange={(x) => setV((o) => ({ ...o, min: x, minAuto: false }))} />
+        <NumberBox value={v.min} min={1} max={63} onChange={(x) => setV((o) => ({ ...o, min: x, minAuto: false }))} />
       </FieldRow>
       <FieldRow name="Side" help="Who can take it: both sides, or only the Alliance or Horde races.">
-        <Choice width={120} value={v.side} options={options([[0, "Both"], [1, "Alliance"], [2, "Horde"]])} onChange={(x) => set("side", x)} />
+        <Choice value={v.side} options={options([[0, "Both"], [1, "Alliance"], [2, "Horde"]])} onChange={(x) => set("side", x)} />
       </FieldRow>
       <FieldRow name="Zone or category" help="Where the quest log files it: a zone, or a category such as a profession or class. It starts at the zone the camera is in.">
         <span className="row">
-          <Choice width={110} value={v.zone < 0 ? 1 : 0} options={options([[0, "Zone"], [1, "Category"]])} onChange={(k) => (k === 1) !== v.zone < 0 && set("zone", -v.zone)} />
+          <Choice value={v.zone < 0 ? 1 : 0} options={options([[0, "Zone"], [1, "Category"]])} onChange={(k) => (k === 1) !== v.zone < 0 && set("zone", -v.zone)} />
           <IdBox value={Math.abs(v.zone)} lookup={zoneLookup} onChange={(x) => set("zone", v.zone < 0 ? -x : x)} />
         </span>
       </FieldRow>
@@ -342,7 +340,7 @@ export function NewQuest(p: WizardProps & { n: Names; st: State }) {
             <span className="row">
               <IdBox value={v.rep[0]} lookup={st.dbc.factions} onChange={(x) => set("rep", [x, v.rep![1]])} />
               +
-              <NumberBox width={80} value={v.rep[1]} min={-100000} max={100000} onChange={(x) => set("rep", [v.rep![0], x])} />
+              <NumberBox value={v.rep[1]} min={-100000} max={100000} onChange={(x) => set("rep", [v.rep![0], x])} />
               <button className="icon" title="Remove the reputation reward" onClick={() => set("rep", null)}>
                 🗑
               </button>
@@ -414,7 +412,7 @@ export function NewQuest(p: WizardProps & { n: Names; st: State }) {
   // Create checks every step: the first one still blocked says why.
   const any = WIZARD_STEPS.map((_, s) => blocker(s)).find((b) => b) ?? null;
   return (
-    <Modal title="New quest" width={720} onClose={p.onClose}>
+    <Modal title={wizardTitle("quest", id, v.title)} width={720} onClose={p.onClose}>
       <div className="tabs">
         {WIZARD_STEPS.map((name, s) => (
           <button key={name} className={s === at ? "tab on" : "tab"} disabled={s > reached} title={s > reached ? "Fill in the steps before it first" : undefined} onClick={() => go(s)}>

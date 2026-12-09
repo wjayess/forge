@@ -75,6 +75,7 @@ const COLUMNS: Col[] = [
     heading: "Spell",
     help: "The spell, and how it's cast.\nInterrupts its casting: stops what it's casting to cast this.\nTriggered: cast for free and at once.\nForced: skips the usual checks.\nMain ranged spell: what it casts instead of meleeing (casters keep their distance).\nThe \"Only …\" ones limit when it's tried.\n\nthen does: its script (creature_spells_scripts), steps the server runs when it's cast; ⏵ opens them under the box, + Script makes one.",
     fill: true,
+    least: 180,
   },
   { heading: "Chance", help: "When it's ready, the chance it's cast; else it waits its repeat time." },
   { heading: "Cast at", help: "Who it's cast at; some choices take values under them (a range, a buff it must lack)." },
@@ -137,7 +138,7 @@ export function SpellListBox(p: { h: Host; row: Row; setColumn(id: number): void
         </span>
       </span>,
       <span className="row nowrap" key="chance">
-        <NumberBox width={50} value={v("probability")} min={1} max={100} onChange={(x) => set(k, "probability", x)} />%
+        <NumberBox value={v("probability")} min={1} max={100} onChange={(x) => set(k, "probability", x)} />%
       </span>,
       <span className="lb-sub" key="target">
         <Choice
@@ -160,7 +161,7 @@ export function SpellListBox(p: { h: Host; row: Row; setColumn(id: number): void
               {label.includes("spell") ? (
                 <IdBox value={v(c)} lookup={p.spells} onChange={(x) => set(k, c, x)} />
               ) : (
-                <NumberBox width={70} value={v(c)} min={0} max={65535} onChange={(x) => set(k, c, x)} />
+                <NumberBox value={v(c)} min={0} max={65535} onChange={(x) => set(k, c, x)} />
               )}
             </span>
           );
@@ -173,9 +174,9 @@ export function SpellListBox(p: { h: Host; row: Row; setColumn(id: number): void
           return (
             <span className="row nowrap" key={min}>
               <span>{label}</span>
-              <NumberBox width={55} value={v(min)} min={0} max={65535} onChange={(x) => set(k, min, x)} onDone={(x) => done(min, x)} />
+              <NumberBox value={v(min)} min={0} max={65535} onChange={(x) => set(k, min, x)} onDone={(x) => done(min, x)} />
               –
-              <NumberBox width={55} value={v(max)} min={0} max={65535} onChange={(x) => set(k, max, x)} onDone={(x) => done(max, x)} />s
+              <NumberBox value={v(max)} min={0} max={65535} onChange={(x) => set(k, max, x)} onDone={(x) => done(max, x)} />s
             </span>
           );
         })}

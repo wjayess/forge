@@ -8,7 +8,7 @@
 
 import { ComponentType, ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Surface } from "./basics";
+import { Cut, Surface } from "./basics";
 import { Claim, useClaim } from "./claim";
 import { useEsc, useWorldModal } from "./keyboard";
 import { Signal, useSignal } from "./signal";
@@ -125,7 +125,7 @@ export function Modal(props: { title?: string; width?: number | string; onClose:
       <Surface className="modal" fill="window-fill" layer style={{ width: props.width }}>
         {(props.title || props.x) && (
           <div className="titlebar">
-            <span className="strong">{props.title}</span>
+            <Cut className="strong">{props.title ?? ""}</Cut>
             {props.x && (
               <button className="icon" title="Close (Esc)" onClick={props.onClose}>
                 ✖
@@ -143,9 +143,9 @@ export function Modal(props: { title?: string; width?: number | string; onClose:
 // ── Submit ──────────────────────────────────────────────────────────────────────────────
 
 /** Every popup's (prompt, wizard, question) answer to go ahead with: a white button (red with
- *  `danger`: it changes other records too). Enter presses it while it can be clicked, unless
- *  a typing box, a button or a menu has the keyboard (the kit's keys); Esc is the popup's
- *  Cancel. One per popup. */
+ *  `danger`: it changes other records too). Enter or Space presses it while it can be clicked,
+ *  unless a typing box, a button or a menu has the keyboard (the kit's keys); Esc is the
+ *  popup's Cancel. One per popup. */
 export function Submit(props: { children: ReactNode; onClick: () => void; disabled?: boolean; title?: string; danger?: boolean; className?: string }) {
   return (
     <button
@@ -165,7 +165,7 @@ export function Submit(props: { children: ReactNode; onClick: () => void; disabl
 export type PromptButton = {
   key: string;
   label: string;
-  /** The recommended answer: the popup's Submit (white; Enter presses it). */
+  /** The recommended answer: the popup's Submit (white; Enter or Space presses it). */
   submit?: boolean;
   hover?: string;
   /** Why it can't be picked now (greyed, shown on hover). */

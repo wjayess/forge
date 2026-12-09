@@ -44,8 +44,9 @@ export type EditorDef<X, Catalog, Names, State = undefined, Props extends object
   /** Lookups made from forge's catalog; called again when a new catalog arrives
    *  (`undefined` until the first one has). */
   names(catalog: Catalog | undefined): Names;
-  /** The list on the left. */
-  items(names: Names): ListItem[];
+  /** The list on the left (`state`: the window's own, for a list worded from more than the
+   *  catalog: a condition says what it checks with every name forge has). */
+  items(names: Names, state: State): ListItem[];
   /** What the window remembers while it's open, for the spec's functions (an answer to a
    *  question asked before saving, who opened it…). A hook: return the same object until
    *  something in it changes (`useMemo`). */
@@ -63,7 +64,7 @@ export function defineEditor<X, Catalog, Names, State = undefined, Props extends
     const names = useMemo(() => def.names(catalog), [catalog]);
     const state = def.useState ? def.useState(props) : (undefined as State);
     const spec = useMemo(() => ({ ...def.spec(names, state), key: def.key }), [names, state]);
-    const items = useMemo(() => def.items(names), [names]);
+    const items = useMemo(() => def.items(names, state), [names, state]);
     return <RecordEditor spec={spec} window={def.window} items={items} open={props.id} fresh={props.fresh} create={props.create} close={props.close} />;
   }
   Editor.displayName = `${def.key} editor`;

@@ -1,6 +1,6 @@
 //! What the record modules ask about the world database itself: the next free id of a
 //! table, whether it has a row or a column (forks and versions differ), a table's default
-//! row, the name a template goes by.
+//! row, the name a template goes by (one, or every one's).
 
 use mysql::prelude::Queryable;
 use mysql::{Conn, Value};
@@ -32,6 +32,16 @@ pub(crate) fn template_name(conn: &mut Conn, world: &str, patch: u32, table: &st
         (entry, patch),
     )?;
     Ok(name.flatten().unwrap_or_default())
+}
+
+/// [`template_name`] of every record of `table` at once, by entry.
+pub(crate) fn template_names(conn: &mut Conn, world: &str, patch: u32, table: &str, column: &str) -> Result<std::collections::HashMap<u32, String>, HistoryError> {
+    // Rows by entry, the ones the server could use last: the last row of each entry wins.
+    let rows: Vec<(u32, Option<String>)> = conn.exec(
+        format!("SELECT `entry`, {} FROM {}.{} ORDER BY `entry`, (`patch` <= ?), `patch`", q(column), q(world), q(table)),
+        (patch,),
+    )?;
+    Ok(rows.into_iter().map(|(e, n)| (e, n.unwrap_or_default())).collect())
 }
 
 /// A row of `table`'s column defaults, typed as reading the row back would type it (FLOAT as

@@ -92,7 +92,7 @@ function FieldValue<X>({ f, c }: { f: FieldSpec<X>; c: RowCtx<X> }) {
       return <Choice value={int(c.row, f.col)} options={options} onChange={(v) => c.setRow((r) => setInt(r, f.col, v))} />;
     }
     case "id":
-      return <IdBox value={int(c.row, f.col)} lookup={f.lookup} onChange={(v) => c.setRow((r) => setInt(r, f.col, v))} />;
+      return <IdBox value={int(c.row, f.col)} lookup={f.lookup} zero={f.zero} onChange={(v) => c.setRow((r) => setInt(r, f.col, v))} />;
     case "slider":
       return <SliderField f={f} c={c} />;
     case "custom":

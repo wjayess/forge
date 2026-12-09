@@ -1,8 +1,9 @@
-// Every id opens what it names. A Lookup made with a Target (which window edits the things it
-// names) gives each IdBox using it a ✏ after the name and a "✚ New …" line in its search, so
-// no field wires its own:
+// Every id opens what it names. A Lookup is made with the Target of the things it names
+// (data/targets.ts); a Target with a window gives each IdBox using it a working ✏ after the
+// name and a "✚ New …" line in its search, so no field wires its own. A Target without one
+// (no editor yet) greys the ✏ out: giving it its window switches every field on at once.
 //
-//   new Lookup(pairs, TARGETS.item)          (data/targets.ts)
+//   new Lookup(pairs, TARGETS.item)
 //
 // Where ✏ goes is the Opener's: by default the window is opened (the open one asks about its
 // unsaved changes first); an editor routes its own kind to its ⏴ Back trail instead, and a
@@ -11,12 +12,12 @@
 import { createContext, useContext } from "react";
 import { openWindow } from "./windows";
 
-/** The window that edits the things a Lookup names. */
+/** What a Lookup names, and the window that edits it. */
 export type Target = {
-  /** Its window, as `openWindow` knows it ("items"). */
-  window: string;
   /** One of them, in words ("item"): "Open it in the item editor", "✚ New item…". */
   thing: string;
+  /** Its editor's window, as `openWindow` knows it ("items"); none = no editor yet. */
+  window?: string;
   /** What the window is opened with for id `id` (default `{ id }`): a faction template opens
    *  its faction, with the template picked. */
   props?(id: number): object;

@@ -1,15 +1,19 @@
 // ✚ New creature: the one-page wizard.
 
 import { useState } from "react";
+import { TARGETS } from "../../data/targets";
+import { useListLookup } from "../../lists/attached";
 import { int, rows, text } from "../../data/record";
 import type { Loaded, WizardProps } from "../../editor/spec";
 import { useWizard, Wizard } from "../../editor/wizard";
 import { Choice, IdBox, NumberBox, Tags, TextBox, options } from "../../kit/boxes";
 import { FieldRow } from "../../kit/layout";
+import { startingMultipliers } from "./combat";
 import { CLASS_HELP, CLASSES, classProblem, Extra, NPC_FLAGS, RANKS, State, T, TYPES } from "./shared";
 
 /** A new creature: name, subname, level, faction, display, weapons, rank, type, class, NPC
- *  flags; starts from the open creature, else from the creature selected in the world. */
+ *  flags; starts from the open creature, else from the creature selected in the world. Its
+ *  health and damage multipliers are Blizzard's usual for the rank and level picked. */
 export function NewCreature(p: WizardProps & { st: State }) {
   const { st } = p;
   const from = p.open as Loaded<Extra> | null;
@@ -29,12 +33,13 @@ export function NewCreature(p: WizardProps & { st: State }) {
     npc_flags: src ? int(src, "npc_flags") : 0,
   }));
   const w = useWizard("creature", p);
+  const weaponSets = useListLookup("equipment", TARGETS.weaponSet, (s) => `Weapon set ${s.id}`);
   const set = (k: keyof typeof v, x: number | string) => setV((o) => ({ ...o, [k]: x }));
   const blocker = v.name.trim() === "" ? "Give it a name" : v.display === 0 ? "Pick its display" : null;
   const started = src ? `Started from ${text(src, "name")} (${p.openId})` : picked ? `Display from ${picked.name}, selected in the world` : null;
   const [word, color] = st.factions.reaction.get(v.faction) ?? ["Friendly", undefined];
   return (
-    <Wizard title="New creature" noun="creature" width={680} w={w} p={p} blocker={blocker} before={started && `${started}: change anything below.`} onCreate={() => w.create(v)}>
+    <Wizard noun="creature" name={v.name} width={680} w={w} p={p} blocker={blocker} before={started && `${started}: change anything below.`} onCreate={() => w.create({ ...v, ...startingMultipliers(st.stats, v.rank, v.level_min) })}>
       <FieldRow name="Name" help="Shown over its head and on the target frame.">
         <TextBox value={v.name} onChange={(x) => set("name", x)} />
       </FieldRow>
@@ -43,9 +48,9 @@ export function NewCreature(p: WizardProps & { st: State }) {
       </FieldRow>
       <FieldRow name="Level" help="Each spawn gets a level picked at random in this range.">
         <span className="row">
-          <NumberBox width={60} value={v.level_min} min={1} max={255} onChange={(x) => setV((o) => ({ ...o, level_min: x, level_max: Math.max(o.level_max, x) }))} />
+          <NumberBox value={v.level_min} min={1} max={255} onChange={(x) => setV((o) => ({ ...o, level_min: x, level_max: Math.max(o.level_max, x) }))} />
           to
-          <NumberBox width={60} value={v.level_max} min={1} max={255} onChange={(x) => setV((o) => ({ ...o, level_max: x, level_min: Math.min(o.level_min, x) }))} />
+          <NumberBox value={v.level_max} min={1} max={255} onChange={(x) => setV((o) => ({ ...o, level_max: x, level_min: Math.min(o.level_min, x) }))} />
         </span>
       </FieldRow>
       <FieldRow name="Faction" help="Whom it's friendly, neutral or hostile to (a faction template).">
@@ -57,11 +62,8 @@ export function NewCreature(p: WizardProps & { st: State }) {
       <FieldRow name="Display" help="How it looks: a CreatureDisplayInfo.dbc id (more can be added in the editor).">
         <IdBox value={v.display} lookup={st.displays.lookup} onChange={(x) => set("display", x)} />
       </FieldRow>
-      <FieldRow name="Weapons" help="The weapon set it holds (creature_equip_template id), shared with the creature it started from. 0 = empty-handed; the editor's Weapons box gives it its own.">
-        <span className="row">
-          <NumberBox value={v.equipment} min={0} max={16777215} onChange={(x) => set("equipment", x)} />
-          {v.equipment === 0 && <span className="weak">none</span>}
-        </span>
+      <FieldRow name="Weapons" help="The weapon set it holds (creature_equip_template id), named by the first creature holding it, shared with the creature it started from. None = empty-handed; the editor's Weapons box gives it its own.">
+        <IdBox value={v.equipment} lookup={weaponSets} max={16777215} onChange={(x) => set("equipment", x)} />
       </FieldRow>
       <FieldRow name="Rank" help="Normal, Elite, Rare elite, Boss or Rare.">
         <Choice value={v.rank} options={options(RANKS)} onChange={(x) => set("rank", x)} />

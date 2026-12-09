@@ -390,8 +390,12 @@ impl<K: Kind> Port<K> {
         let mut h = DefaultHasher::new();
         (edit_sig, self.look.to_string(), K::catalog_stamp(db), sh.tables.map(|t| t.gen)).hash(&mut h);
         let sig = h.finish();
+        // What is shown: this record and the display the page picked (another one recenters).
+        let mut h = DefaultHasher::new();
+        (K::NAME, K::id(loaded), self.look.to_string()).hash(&mut h);
+        let who = h.finish();
         if let Some(model) = K::preview(db, rec, &self.look, sig, sh) {
-            preview.model = Some(Model { sig, model });
+            preview.model = Some(Model { sig, who, model });
             self.previewing = true;
         }
     }

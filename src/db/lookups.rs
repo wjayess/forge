@@ -65,6 +65,24 @@ impl Session {
         crate::records::pages::index(&mut self.conn, &self.world)
     }
 
+    /// Every game event and area trigger with its name, and every random suffix list with its
+    /// suffixes, for the id boxes naming them.
+    pub fn world_names(&mut self) -> Result<serde_json::Value, HistoryError> {
+        use crate::records::names;
+        let pairs = |all: Vec<(u32, String)>| all.into_iter().map(|(id, n)| serde_json::json!([id, n])).collect::<Vec<_>>();
+        Ok(serde_json::json!({
+            "events": pairs(names::game_events(&mut self.conn, &self.world)?),
+            "triggers": pairs(names::area_triggers(&mut self.conn, &self.world)?),
+            "suffixes": names::suffix_lists(&mut self.conn, &self.world)?,
+        }))
+    }
+
+    /// What a creature's stats are worked out from: each class's base at each level, and
+    /// Blizzard's usual multipliers.
+    pub fn creature_stats(&mut self) -> Result<serde_json::Value, HistoryError> {
+        crate::records::creatures::stats::data(&mut self.conn, &self.world)
+    }
+
     /// Every broadcast text, for a Say step's lines.
     pub fn broadcast_texts(&mut self) -> Result<Vec<crate::records::broadcast::TextSummary>, HistoryError> {
         crate::records::broadcast::index(&mut self.conn, &self.world)

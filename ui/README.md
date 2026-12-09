@@ -31,25 +31,31 @@ saying what it holds.
 src/
   main.tsx            start: windows, keys, the bridge
   bridge.ts           talking to forge: call(), send(), on(), useTopic() (the Bridge)
-  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-factions.ts, mock-scripts.ts (+ texts), mock-shell.ts)
+  mock.ts             forge's stand-in for a plain browser (+ mock-items.ts, mock-gameobjects.ts, mock-creatures.ts, mock-quests.ts, mock-factions.ts, mock-scripts.ts (+ texts), mock-conditions.ts, mock-shell.ts)
   data/record.ts      a record's rows and typed values (int, float, text, setInt, …)
   data/names.ts       names every editor looks ids up in (spells, factions, quests, locks, lists)
-  data/targets.ts     every editor an id can open (TARGETS): a new editor adds its line here
+  data/targets.ts     every kind of thing an id can name (TARGETS), with its editor's window or
+                      none (✏ greyed): a new editor gives its line a window
+  data/conditions.ts  every condition and its types (useConditions), and the one place a
+                      condition is put in words (Conditions.say): its list, every condition box
   data/locales.ts     the client languages a record can be translated into
   data/classes.ts     class and race bits (Alliance, Horde, "everyone")
   data/questRewards.ts Blizzard's quest rewards: Importance steps, XP, money, "quests like this"
+  data/creatureStats.ts a creature's stats as the server works them out (base × multiplier),
+                      and Blizzard's usual multipliers by rank and level (CreatureStats)
   data/keys.ts        every key forge has (Settings › Keybinds): a new key goes in this list
   kit/                everything every window is made of
     kit.css           every colour and size (CSS variables at the top)
-    basics.tsx        Surface, Popover, Help (the ?), Copy (📋), Cut ("…"), Warn, EditMark (✏),
+    basics.tsx        Surface, Popover, Help (the ?), Named (a name + its ?), Copy (📋), Cut ("…"), Warn, EditMark (✏),
                       Menu + MenuItem + SubMenu (the bar's dropdowns and their fly-outs)
-    boxes.tsx         NumberBox, TextBox, Slider, Choice (+ options(pairs)), IdBox (🔍), NextFreeId, Lookup,
+    boxes.tsx         NumberBox, TextBox, Slider, Choice (+ options(pairs); Option.group = headings), IdBox (name ▾ 📋 ✏), Lookup (made with a Target),
                       MoneyBox (g/s/c), Tags (flags), Check, SearchBox (every search)
-    layout.tsx        FieldRow, FieldBlock (name above, full width), Section, Other, Tabs + Find a field
+    layout.tsx        FieldRow, FieldBlock (name above, full width), Section, Other, Tabs + Find a field,
+                      useScrollTo (a part just opened scrolled into view while it fills in)
     listbox.tsx       ListBox + Col: anything holding several things (aside: a panel beside
-                      the rows, about the `marked` one)
+                      the rows, about the `marked` one); past 360 px its rows scroll inside it
     opener.tsx        what an id opens: Target (its editor), ✏ after the name and "✚ New …"
-                      at the end of its search (a Lookup made with a Target)
+                      pinned at the top of its search (a Lookup made with a Target)
     recordlist.tsx    RecordList: an editor's searchable list on the left (id column, name)
     windows.tsx       the window manager (Windows: defineWindow, openWindow, the leave guard),
                       Window, Modal, Submit, ask() prompts (Prompts), the loading cover
@@ -67,6 +73,7 @@ src/
       owner.ts        who owns the keyboard, the page or the world (useKeys, useWorldModal)
       focusedBox.ts   the list box in focus (only it has picked rows)
       menuLines.ts    the lit line of a menu, dropdown or id box (↑ ↓ Enter Space)
+      wrap.ts         ↑ ↓ past a list's end go round to its other end (lineAfter)
       page.ts         what's on the page: the typing box, the top layer, PLAIN
   editor/             what every editor is made of
     spec.ts           what an editor is, as data (read this first)
@@ -82,18 +89,22 @@ src/
     fields.tsx        draws a section's fields (number, text, area, choice, id, …), and Advanced;
                       mainRow(table): row / setRow / rowCtx for the editor's main table;
                       FactionBox
-    wizard.tsx        the one-page "✚ New …" wizard: useWizard(key, p) + <Wizard> (the id row,
-                      Cancel and ✚ Create are its; an editor gives only its fields)
+    wizard.tsx        the one-page "✚ New …" wizard: useWizard(key, p) + <Wizard> (its title
+                      "New item: 23721 Thunderfury" (wizardTitle), Cancel and ✚ Create are
+                      its; an editor gives only its fields and the new one's name)
     links.tsx         ✏ into another editor: openRecord(c, "items", id); <QuestLines>, the
                       "Starts / Ends / … objective" lines of a record's Quests section;
                       <UserLines>, what uses a record (a script's Run by, a text's Used by)
     slots.tsx         repeated column slots as a list box (damage 1–5, stats 1–10, spells 1–5)
     settle.ts         useReading(): "still reading", so a record switches in one go
-    delete.tsx        "🗑 Delete …": what goes, what stays, what blocks it
+    delete.tsx        "🗑 Delete …": what goes, what stays, what blocks it; useDeleteBlock
+                      (🗑 greyed, its hover saying what blocks it)
     translations.tsx  a record's Translations (language tabs; the locales row made once typed)
     who.tsx           "Who can take it / use it": class and race rows from masks, plus limits
     spawns.tsx        🎯 Go to (GoTo) and the 🎯 N spawns / ✚ Place one line
     order.ts          keepOrder(): a list box's lines stay put when one changes (masks, several tables)
+    condition.tsx     ConditionBox: every condition id field (✏ into the Conditions editor with
+                      conditionFrom(table, row, column, name): the row it's in, for "Just for")
   lists/              what's edited beside a record and saved with it
     attached.tsx      what every such list shares: its state in the editor's `side`, reading
                       and editing it, Custom │ Shared… (SourceHeader, useTopList), the shared
@@ -135,6 +146,9 @@ src/
     script/           every script of every table (its id is table + id packed: shownId)
     text/             broadcast texts: words, how and in what language, emotes, translations,
                       and who shows each (Used by)
+    condition/        conditions: + check (a check's fields, from its type; also the wizard's);
+                      a save asks for all / just for the field it came from, or uses an
+                      identical one
   shell/              forge's own shell (not editors)
     bar.tsx           the bar at the top: Edit ▾, World ▾, Windows ▾ (Editors ⏵, Minimap,
                       Settings…), Help ▾, where the camera is, Changes (N), ▶ ↻ ■
@@ -248,7 +262,7 @@ switch it on. Nothing about windows, keys, saving, undo or the preview is writte
      window: "items",                       // openWindow("items", { id })
      key: "item",                           // the same NAME
      names: (catalog) => …,                 // lookups made from the catalog
-     items: (n) => n.items,                 // the list on the left
+     items: (n) => n.items,                 // the list on the left (and the state: (n, st))
      spec: (n) => ({
        title: "Item editor", noun: "item", plural: "items",
        tabs: [ … sections … fields … ],
@@ -261,7 +275,8 @@ switch it on. Nothing about windows, keys, saving, undo or the preview is writte
    (`item: { window: "items", thing: "item" }`), so every id naming one has ✏ and "✚ New
    item…"
 
-   Optional in the spec: `onChange` (rules that follow an edit), `beforeSave` (a question
+   Optional in the spec: a tab's or section's `when` (shown only while it says so),
+   `onChange` (rules that follow an edit), `beforeSave` (a question
    before saving), `preview`, `wizard`, `patches` (one row per patch: a picker, and the save
    says which `row`), `canDelete` (forge's `plan_delete` / `delete`), `attachments`.
 
@@ -334,8 +349,11 @@ helpers in `data/record.ts` rather than touching them by hand.
   click anywhere closes it.
 - Every search is `SearchBox`: 🔍 │ "Search…", the glass inside the box; where it sits says
   what it searches.
-- Editors are all one size (75% × 85% of forge's window, at least 900 wide). A list box never
-  grows past its room: its header wraps, its fill column gives way first, anything still too
+- Editors are all one size (75% × 85% of forge's window, at least 900 wide). A list box
+  grows with its rows up to `--lb-most` (360 px), then its rows scroll inside it: headings on
+  top, the rows fading out at an edge with more past it, "N more below ⏷" in the footer; the
+  wheel scrolls them only while the box has the focus (clicked or tabbed into), else the
+  window behind. A list box never grows past its room: its header wraps, its fill column gives way first, anything still too
   wide is cut at the edge. A row is picked by clicking it anywhere that isn't a field;
   Shift+click picks a range, ⌘/Ctrl+click adds or drops one, and - removes every picked row
   (`onRemove` gets their indexes, highest first).

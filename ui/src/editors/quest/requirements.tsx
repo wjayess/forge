@@ -1,6 +1,7 @@
 // The quest editor's Requirements tab: Who can take it.
 
-import { int, setInt } from "../../data/record";
+import { int, setInt, text } from "../../data/record";
+import { ConditionBox, conditionFrom } from "../../editor/condition";
 import { Need, WhoBox } from "../../editor/who";
 import { Choice, options } from "../../kit/boxes";
 import { All, C, Id, Num, rowCtx, setRow } from "./shared";
@@ -30,7 +31,7 @@ export function WhoCanTake({ c, all }: { c: C; all: All }) {
       help: 'A quest the player needs first: "done" = turned in, "in progress" = in their log right now.',
       cell: () => (
         <>
-          <Choice width={110} value={prev < 0 ? 1 : 0} options={options([[0, "done"], [1, "in progress"]])} onChange={(k) => (k === 1) !== prev < 0 && setRow(c, (x) => setInt(x, "PrevQuestId", -prev))} />
+          <Choice value={prev < 0 ? 1 : 0} options={options([[0, "done"], [1, "in progress"]])} onChange={(k) => (k === 1) !== prev < 0 && setRow(c, (x) => setInt(x, "PrevQuestId", -prev))} />
           <Id c={c} col="PrevQuestId" lookup={n.quests} />
         </>
       ),
@@ -71,7 +72,19 @@ export function WhoCanTake({ c, all }: { c: C; all: All }) {
       help: "Quests sharing a positive number: only one of them can be done. Sharing a negative number: all of them must be done before the next quest opens.",
       cell: () => <Num c={c} col="ExclusiveGroup" />,
     },
-    { k: "condition", label: "Condition", cols: ["RequiredCondition"], help: "A conditions id the player must meet to take it.", cell: () => <Num c={c} col="RequiredCondition" /> },
+    {
+      k: "condition",
+      label: "Condition",
+      cols: ["RequiredCondition"],
+      help: "A condition the player must meet to take it (✏ opens it in the Conditions editor).",
+      cell: () => (
+        <ConditionBox
+          value={int(r, "RequiredCondition")}
+          from={conditionFrom("quest_template", r, "RequiredCondition", text(r, "Title") || `quest ${c.loaded.id}`)}
+          onChange={(v) => setRow(c, (x) => setInt(x, "RequiredCondition", v))}
+        />
+      ),
+    },
   ];
   return (
     <WhoBox

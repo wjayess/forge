@@ -3,50 +3,52 @@
 // the names forge gives shared lists. Each hook returns the same lookups until forge sends
 // new ones.
 
-import { useMemo } from "react";
-import { useTopic } from "../bridge";
+import { useEffect, useMemo, useState } from "react";
+import { call, useTopic, type AppState } from "../bridge";
 import { Lookup } from "../kit/boxes";
+import type { Target } from "../kit/opener";
 import { TARGETS } from "./targets";
 
 type Pairs = [number, string][];
 
-const EMPTY = new Lookup();
+/** The client tables `names.dbc` carries (its key: [what the page calls it, what its ids
+ *  name]; data/targets.ts). */
+const DBC = {
+  spells: TARGETS.spell,
+  factions: TARGETS.faction,
+  skills: TARGETS.skill,
+  zones: TARGETS.area,
+  maps: TARGETS.map,
+  itemSets: TARGETS.itemSet,
+  questSorts: TARGETS.questSort,
+  emotes: TARGETS.emote,
+  sounds: TARGETS.sound,
+  taxiPaths: TARGETS.taxiPath,
+  mails: TARGETS.mail,
+  suffixes: TARGETS.suffix,
+  petSpells: TARGETS.petSpells,
+  bloods: TARGETS.blood,
+  spellFocus: TARGETS.spellFocus,
+  languages: TARGETS.language,
+  auctionHouses: TARGETS.auctionHouse,
+  pageLooks: TARGETS.pageLook,
+} satisfies Record<string, Target>;
 
-export type DbcNames = {
-  spells: Lookup;
-  factions: Lookup;
-  skills: Lookup;
-  zones: Lookup;
-  itemSets: Lookup;
-  /** Quest categories (QuestSort.dbc: professions, classes, Seasonal …). */
-  questSorts: Lookup;
-  /** Quest types (QuestInfo.dbc: Elite, Group, Dungeon …). */
-  questTypes: [number, string][];
-  emotes: [number, string][];
-};
+/** The topic's key for one of them ("itemSets" → "item_sets"). */
+const snake = (k: string) => k.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
 
-/** Spells, factions, skills, zones, item sets, quest categories and types, emotes (the client's
- *  tables). */
+/** One Lookup per client table; and the quest types (QuestInfo.dbc: Elite, Group, Dungeon …),
+ *  a plain dropdown's options. */
+export type DbcNames = { [K in keyof typeof DBC]: Lookup } & { questTypes: Pairs };
+
+/** The client's tables' names (every caller shares the same lookups until forge sends new
+ *  ones: after a faction change). */
 export function useDbcNames(): DbcNames {
-  const t = useTopic<{ spells: Pairs; factions: Pairs; skills: Pairs; zones: Pairs; item_sets: Pairs; quest_sorts: Pairs; quest_types: Pairs; emotes: Pairs }>(
-    "names.dbc",
-  );
-  return useMemo(
-    () =>
-      t
-        ? {
-            spells: new Lookup(t.spells),
-            factions: new Lookup(t.factions, TARGETS.faction),
-            skills: new Lookup(t.skills),
-            zones: new Lookup(t.zones),
-            itemSets: new Lookup(t.item_sets),
-            questSorts: new Lookup(t.quest_sorts ?? []),
-            questTypes: t.quest_types ?? [],
-            emotes: t.emotes ?? [],
-          }
-        : { spells: EMPTY, factions: EMPTY, skills: EMPTY, zones: EMPTY, itemSets: EMPTY, questSorts: EMPTY, questTypes: [], emotes: [] },
-    [t],
-  );
+  const t = useTopic<Record<string, Pairs>>("names.dbc");
+  return useMemo(() => {
+    const all = Object.fromEntries(Object.entries(DBC).map(([k, target]) => [k, new Lookup(t?.[snake(k)] ?? [], target)]));
+    return { ...all, questTypes: t?.quest_types ?? [] } as DbcNames;
+  }, [t]);
 }
 
 /** Every quest's title. */
@@ -70,7 +72,7 @@ export type LockNames = {
 
 export function useLockNames(): LockNames {
   const t = useTopic<{ types: Pairs; locks: Pairs }>("lock.catalog");
-  return useMemo(() => ({ types: t?.types ?? [], locks: new Lookup(t?.locks ?? []) }), [t]);
+  return useMemo(() => ({ types: t?.types ?? [], locks: new Lookup(t?.locks ?? [], TARGETS.lock) }), [t]);
 }
 
 /** The names forge gives shared lists ("Murloc drops"), by `kind/id`. */
@@ -88,7 +90,7 @@ export function useItemNames(): Lookup {
 /** Every gameobject model as "Chest02 · Battered Chest". */
 export function useGoDisplayNames(): Lookup {
   const t = useTopic<Pairs>("names.go_displays");
-  return useMemo(() => new Lookup(t ?? []), [t]);
+  return useMemo(() => new Lookup(t ?? [], TARGETS.objectModel), [t]);
 }
 
 export type FactionNames = {
@@ -127,5 +129,54 @@ export function useCreatureDisplayNames(): CreatureDisplayNames {
   return useMemo(
     () => ({ lookup: new Lookup((t ?? []).map(([id, n]) => [id, n]), TARGETS.display), scales: new Map((t ?? []).map(([id, , s]) => [id, s])) }),
     [t],
+  );
+}
+
+export type WorldNames = {
+  /** Game events (`game_event`): "Midsummer Fire Festival". */
+  events: Lookup;
+  /** Area triggers (`areatrigger_template`): "Stormwind - Visitor's Center". */
+  triggers: Lookup;
+  /** Random suffix lists (`item_enchantment_template`), by their suffixes: "of the Bear, of
+   *  the Eagle and 18 more". */
+  suffixes: Lookup;
+};
+
+type World = { events: Pairs; triggers: Pairs; suffixes: [number, number[]][] };
+
+/** What `names.world` last answered, and the history it was asked at. */
+let world: { at: number; p: Promise<World> } | null = null;
+
+/** A suffix list said by its first two suffixes. */
+const suffixList = (ids: number[], names: Lookup) => {
+  const said = ids.slice(0, 2).map((id) => names.name(id) ?? `suffix ${id}`);
+  return ids.length > 2 ? `${said.join(", ")} and ${ids.length - 2} more` : said.join(" and ");
+};
+
+/** Game events, area triggers and random suffix lists with their names (the world
+ *  database's, read again after each change). */
+export function useWorldNames(): WorldNames {
+  const history = useTopic<AppState>("app")?.history ?? 0;
+  const dbc = useDbcNames();
+  const [got, setGot] = useState<World | null>(null);
+  useEffect(() => {
+    if (!world || world.at !== history) {
+      const p = call<World>("names.world", {});
+      world = { at: history, p };
+      p.catch(() => (world = null));
+    }
+    let live = true;
+    world.p.then((v) => live && setGot(v), () => {});
+    return () => {
+      live = false;
+    };
+  }, [history]);
+  return useMemo(
+    () => ({
+      events: new Lookup(got?.events ?? [], TARGETS.gameEvent),
+      triggers: new Lookup(got?.triggers ?? [], TARGETS.areaTrigger),
+      suffixes: new Lookup((got?.suffixes ?? []).map(([id, ids]) => [id, suffixList(ids, dbc.suffixes)]), TARGETS.suffix),
+    }),
+    [got, dbc],
   );
 }

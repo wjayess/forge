@@ -38,11 +38,11 @@ export function Reputation({ c, st }: { c: C; st: State }) {
         const r = all[i];
         const cells = [
           <IdBox key="f" value={int(r, `RewOnKillRepFaction${n}`)} lookup={st.dbc.factions} onChange={(v) => set(i, (x) => setInt(x, `RewOnKillRepFaction${n}`, v))} />,
-          <NumberBox key="v" width={70} value={int(r, `RewOnKillRepValue${n}`)} min={-2147483648} max={2147483647} onChange={(v) => set(i, (x) => setInt(x, `RewOnKillRepValue${n}`, v))} />,
+          <NumberBox key="v" value={int(r, `RewOnKillRepValue${n}`)} min={-2147483648} max={2147483647} onChange={(v) => set(i, (x) => setInt(x, `RewOnKillRepValue${n}`, v))} />,
           <Choice key="m" value={int(r, `MaxStanding${n}`)} options={options(STANDINGS)} onChange={(v) => set(i, (x) => setInt(x, `MaxStanding${n}`, v))} />,
           <Check key="t" value={int(r, `IsTeamAward${n}`) !== 0} onChange={(on) => set(i, (x) => setInt(x, `IsTeamAward${n}`, on ? 1 : 0))} />,
         ];
-        if (patches) cells.push(n === 1 ? <NumberBox key="p" width={50} value={int(r, "patch")} min={0} max={10} onChange={(v) => set(i, (x) => setInt(x, "patch", v))} /> : <span key="p" />);
+        if (patches) cells.push(n === 1 ? <NumberBox key="p" value={int(r, "patch")} min={0} max={10} onChange={(v) => set(i, (x) => setInt(x, "patch", v))} /> : <span key="p" />);
         return cells;
       })}
       empty="None"

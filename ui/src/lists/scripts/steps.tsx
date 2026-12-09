@@ -83,7 +83,7 @@ export function StepsBox(p: {
 
   const columns: Col[] = [
     ...(delays ? [{ heading: "When", help: "Seconds after the script starts. Steps run in order of this, then of their place in the list." }] : []),
-    { heading: "Step", help: "What each step does. Click one to see and change all of it beside the list.", fill: true },
+    { heading: "Step", help: "What each step does. Click one to see and change all of it beside the list.", fill: true, least: 60 },
   ];
   const line = (r: Row, h: StepHost) => {
     const said = actionName(h, r);

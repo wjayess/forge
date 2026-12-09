@@ -8,7 +8,7 @@
 // (✚ New item).
 
 import { useMemo } from "react";
-import { useDbcNames, useLockNames, useListNames, useQuestNames } from "../../data/names";
+import { useDbcNames, useLockNames, useListNames, useQuestNames, useWorldNames } from "../../data/names";
 import { defineEditor } from "../../editor/define";
 import { Catalog, Extra, names, Names, State } from "./shared";
 import { spec } from "./spec";
@@ -23,7 +23,8 @@ export const ItemEditor = defineEditor<Extra, Catalog, Names, State>({
     const quests = useQuestNames();
     const locks = useLockNames();
     const listNames = useListNames();
-    return useMemo(() => ({ dbc, quests, locks, listNames }), [dbc, quests, locks, listNames]);
+    const world = useWorldNames();
+    return useMemo(() => ({ dbc, world, quests, locks, listNames }), [dbc, world, quests, locks, listNames]);
   },
   spec,
 });

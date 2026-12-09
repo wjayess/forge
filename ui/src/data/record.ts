@@ -18,7 +18,7 @@ export type RecordData = {
   limits: Record<string, [number, number]>;
 };
 
-type WireRow = [string, Cell][];
+export type WireRow = [string, Cell][];
 export type WireRecord = {
   parts: { table: string; rows: WireRow[] }[];
   defaults?: [string, WireRow][];
@@ -26,7 +26,8 @@ export type WireRecord = {
 };
 
 const rowIn = (r: WireRow): Row => Object.fromEntries(r);
-const rowOut = (r: Row): WireRow => Object.entries(r);
+/** A row as forge reads one (`[column, cell]` pairs, in order). */
+export const rowToWire = (r: Row): WireRow => Object.entries(r);
 
 export function fromWire(w: WireRecord): RecordData {
   return {
@@ -38,7 +39,7 @@ export function fromWire(w: WireRecord): RecordData {
 
 /** The record's rows for forge (it keeps the defaults and limits itself). */
 export function toWire(r: RecordData): WireRecord {
-  return { parts: r.parts.map((p) => ({ table: p.table, rows: p.rows.map(rowOut) })) };
+  return { parts: r.parts.map((p) => ({ table: p.table, rows: p.rows.map(rowToWire) })) };
 }
 
 export function rows(rec: RecordData, table: string): Row[] {

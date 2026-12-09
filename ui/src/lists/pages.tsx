@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import { call } from "../bridge";
 import { int, Row } from "../data/record";
 import { LANGS } from "../data/locales";
+import { TARGETS } from "../data/targets";
 import type { Attachment, Ctx } from "../editor/spec";
 import { Choice, Lookup, options, TextArea } from "../kit/boxes";
 import { ListBox } from "../kit/listbox";
@@ -69,7 +70,7 @@ export const PAGES_HELP =
 /** Every text, by its first words, read when "Shared…" opens. */
 function useTexts() {
   const [texts, setTexts] = useState<[number, string, number][]>([]);
-  const lookup = useMemo(() => new Lookup(texts.map(([id, words, n]) => [id, `${words || "(no words)"} · ${n === 1 ? "1 page" : `${n} pages`}`])), [texts]);
+  const lookup = useMemo(() => new Lookup(texts.map(([id, words, n]) => [id, `${words || "(no words)"} · ${n === 1 ? "1 page" : `${n} pages`}`]), TARGETS.page), [texts]);
   const read = () => void call<[number, string, number][]>("pages.index", {}).then(setTexts, () => {});
   return { lookup, read };
 }

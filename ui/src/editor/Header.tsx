@@ -91,14 +91,12 @@ export function Header<X>(p: {
         <div className="row">
           {spec.spawns && <SpawnButtons kind={spec.spawns} entry={c.loaded.id} ready={app.connected} leaveTo={c.leaveTo} />}
           {spec.canDelete && (
-            <button
-              className="small"
-              disabled={!!p.deleteOff}
-              title={p.deleteOff ?? `Delete this ${spec.noun} (asks first, and says what goes and what stays)`}
-              onClick={p.onDelete}
-            >
-              🗑 Delete {spec.noun}
-            </button>
+            // Greyed, the box around it carries the hover (a greyed button has none).
+            <span title={p.deleteOff ?? `Delete this ${spec.noun} (asks first, and says what goes and what stays)`}>
+              <button className="small" disabled={!!p.deleteOff} onClick={p.onDelete}>
+                🗑 Delete {spec.noun}
+              </button>
+            </span>
           )}
         </div>
       )}

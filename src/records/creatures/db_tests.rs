@@ -26,7 +26,8 @@ fn a_creature_saves_and_a_new_one_adds() {
                      `display_total_probability` SMALLINT UNSIGNED NOT NULL DEFAULT 0, \
                      `rank` TINYINT UNSIGNED NOT NULL DEFAULT 0, `type` TINYINT UNSIGNED NOT \
                      NULL DEFAULT 0, `equipment_id` MEDIUMINT UNSIGNED NOT NULL DEFAULT 0, \
-                     PRIMARY KEY (`entry`, `patch`)) ENGINE=MyISAM"
+                     `health_multiplier` FLOAT NOT NULL DEFAULT 1, `damage_multiplier` FLOAT \
+                     NOT NULL DEFAULT 1, PRIMARY KEY (`entry`, `patch`)) ENGINE=MyISAM"
             ),
             format!(
                 "CREATE TABLE {w}.`creature_equip_template` (`entry` MEDIUMINT UNSIGNED \
@@ -76,6 +77,8 @@ fn a_creature_saves_and_a_new_one_adds() {
         level_min: 3,
         level_max: 2,
         display: 384,
+        health_multiplier: 3.0,
+        damage_multiplier: 1.7,
         ..Default::default()
     };
     let items = new_creature(&mut c, &world, &nc).unwrap();
@@ -84,6 +87,8 @@ fn a_creature_saves_and_a_new_one_adds() {
     let row = &pup.record.rows("creature_template")[0];
     assert_eq!(record::int(row, "level_max"), 3);
     assert_eq!(record::int(row, "display_total_probability"), 1);
+    assert_eq!(record::float(row, "health_multiplier"), 3.0);
+    assert_eq!(record::float(row, "damage_multiplier") as f32, 1.7);
     assert!(new_creature(&mut c, &world, &nc).is_err());
 
     c.query_drop(format!("DROP DATABASE IF EXISTS {}", q(&world))).unwrap();

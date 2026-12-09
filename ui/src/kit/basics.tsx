@@ -188,13 +188,30 @@ export function Help({ text }: { text: string }) {
   );
 }
 
+/** A name with its ? (if it has one) after it. The ? keeps to the name's last word: a name too
+ *  long for its column wraps, and the ? wraps with that word, never alone onto a line of its
+ *  own. */
+export function Named({ name, help }: { name: string; help?: string }) {
+  if (!help) return <span>{name}</span>;
+  const cut = name.lastIndexOf(" ") + 1;
+  return (
+    <span>
+      {name.slice(0, cut)}
+      <span className="nowrap">
+        {name.slice(cut)}
+        <Help text={help} />
+      </span>
+    </span>
+  );
+}
+
 /** 📋 that turns into a green ✔ for 1.5 s. Ids, names, coordinates and paths get one. */
-export function Copy({ text }: { text: string }) {
+export function Copy({ text, hover }: { text: string; hover?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
       className={"icon" + (done ? " ok" : "")}
-      title="Copy"
+      title={hover ?? "Copy"}
       onClick={() => {
         copyText(text);
         setDone(true);
@@ -234,10 +251,13 @@ export function Warn({ children }: { children: ReactNode }) {
 
 /** ✏ = open it in its editor, right after its name. */
 export function EditMark(props: { hover: string; onClick: () => void; disabled?: boolean }) {
+  // A greyed button gets no hover of its own: the span around it says why.
   return (
-    <button className="icon" title={props.hover} disabled={props.disabled} onClick={props.onClick}>
-      {/* The colour emoji (✏ + U+FE0F), drawn like 🔍 and 📋, not the plain text sign. */}
-      {"\u270F\uFE0F"}
-    </button>
+    <span className="mark" title={props.hover}>
+      <button className="icon" title={props.disabled ? undefined : props.hover} disabled={props.disabled} onClick={props.onClick}>
+        {/* The colour emoji (✏ + U+FE0F), drawn like 🔍 and 📋, not the plain text sign. */}
+        {"\u270F\uFE0F"}
+      </button>
+    </span>
   );
 }

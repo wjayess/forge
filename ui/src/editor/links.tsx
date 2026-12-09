@@ -15,7 +15,7 @@ import { openWindow } from "../kit/windows";
 import type { Lookup } from "../kit/boxes";
 
 /** The editor windows a record can be opened in (their names in app/windows.ts). */
-export type EditorWindow = "creatures" | "gameobjects" | "items" | "quests" | "displays" | "factions" | "scripts" | "texts";
+export type EditorWindow = "creatures" | "gameobjects" | "items" | "quests" | "displays" | "factions" | "scripts" | "texts" | "conditions";
 
 /** Open record `id` in another editor, once this one may be left. `props` go to that editor
  *  with the id (`fresh`: start on its first tab; the display editor's `from`). */
@@ -58,7 +58,7 @@ export function QuestLines(p: { lines: QuestLine[]; quests: Lookup; c: { leaveTo
 }
 
 /** The editor each kind of user forge names opens in ("script": a script's packed key). */
-const USER_OPENS: Record<string, EditorWindow> = { creature: "creatures", quest: "quests", object: "gameobjects", item: "items", script: "scripts" };
+const USER_OPENS: Record<string, EditorWindow> = { creature: "creatures", quest: "quests", object: "gameobjects", item: "items", script: "scripts", condition: "conditions" };
 
 /** What uses a record, a line each as forge words it ([kind, id, line]), with ✏ where an
  *  editor opens it (a kind it doesn't know is only named). */

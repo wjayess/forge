@@ -8,11 +8,12 @@
 
 import { ReactNode, useState } from "react";
 import { float, int, limit, RecordData, Row, setFloat, setInt, setText, text } from "../../data/record";
+import { ConditionBox, conditionFrom } from "../../editor/condition";
 import { Help } from "../../kit/basics";
 import { ListBox } from "../../kit/listbox";
 import { Check, Choice, IdBox, Lookup, NumberBox, Option, options, Tags, TextBox } from "../../kit/boxes";
 import { FieldRow, Other } from "../../kit/layout";
-import { Command, Commands, SAY, SAY_LINES, ScriptNames, Texts } from "./shared";
+import { Command, Commands, SAY, SAY_LINES, ScriptNames, tableTitle, Texts } from "./shared";
 
 /** A script's steps as the box shows them: its table and id, its rows as edited. */
 export type Steps = { table: string; id: number; edit: RecordData };
@@ -63,7 +64,7 @@ function Value(p: { h: StepHost; r: Row; i: number; col: string; kind: string })
   const v = int(r, col);
   const [lo, hi] = limit(h.s.edit, h.s.table, col);
   const set = (x: number) => h.setStep(i, (y) => setInt(y, col, x));
-  if (kind === "float") return <NumberBox decimal width={80} value={float(r, col)} onChange={(x) => h.setStep(i, (y) => setFloat(y, col, x))} />;
+  if (kind === "float") return <NumberBox decimal value={float(r, col)} onChange={(x) => h.setStep(i, (y) => setFloat(y, col, x))} />;
   if (kind === "yesno") return <Check value={v !== 0} onChange={(x) => set(x ? 1 : 0)} />;
   const list = kind.match(/^(choice|flags):(.+)$/);
   if (list) {
@@ -74,7 +75,7 @@ function Value(p: { h: StepHost; r: Row; i: number; col: string; kind: string })
   if (lookup) return <IdBox value={v} lookup={lookup} min={0} max={hi} onChange={set} />;
   return (
     <span className="row nowrap">
-      <NumberBox width={80} value={v} min={lo} max={hi} onChange={set} />
+      <NumberBox value={v} min={lo} max={hi} onChange={set} />
       {UNITS[kind] && <span className="weak">{UNITS[kind]}</span>}
     </span>
   );
@@ -108,12 +109,12 @@ function IdSlots(p: {
   const rows = ids.slice(0, shown).map((id, k) => {
     const max = limit(h.s.edit, h.s.table, id)[1];
     const cells: ReactNode[] = [
-      p.lookup ? <IdBox key="id" value={int(r, id)} lookup={p.lookup} min={0} max={max} onChange={set(id)} /> : <NumberBox key="id" width={80} value={int(r, id)} min={0} max={max} onChange={set(id)} />,
+      p.lookup ? <IdBox key="id" value={int(r, id)} lookup={p.lookup} min={0} max={max} onChange={set(id)} /> : <NumberBox key="id" value={int(r, id)} min={0} max={max} onChange={set(id)} />,
     ];
     if (chances)
       cells.push(
         <span key="chance" className="row nowrap">
-          <NumberBox width={60} value={int(r, chances[k])} min={0} max={100} onChange={set(chances[k])} />
+          <NumberBox value={int(r, chances[k])} min={0} max={100} onChange={set(chances[k])} />
           <span className="weak">%</span>
         </span>,
       );
@@ -159,7 +160,8 @@ function otherSet(h: StepHost, r: Row): string {
   const set: string[] = [];
   const flags = int(r, "data_flags");
   for (const [bit, name] of h.cmds.flags) if (flags & bit) set.push(lower(name));
-  if (int(r, "condition_id")) set.push(`only if ${int(r, "condition_id")}`);
+  const cond = int(r, "condition_id");
+  if (cond) set.push(`only if ${lower(h.names.condition?.name(cond) ?? `condition ${cond}`)}`);
   if (text(r, "comments").trim()) set.push("note");
   return set.join(", ");
 }
@@ -181,7 +183,7 @@ export function Inspector(p: { h: StepHost; r: Row; i: number; delays: boolean }
       {delays && (
         <FieldRow name="After" help="Seconds after the script starts. Steps run in order of this, then of their place in the list.">
           <span className="row nowrap">
-            <NumberBox width={60} value={int(r, "delay")} min={0} max={limit(h.s.edit, h.s.table, "delay")[1]} onChange={(x) => h.setStep(i, (y) => setInt(y, "delay", x))} />
+            <NumberBox value={int(r, "delay")} min={0} max={limit(h.s.edit, h.s.table, "delay")[1]} onChange={(x) => h.setStep(i, (y) => setInt(y, "delay", x))} />
             <span className="weak">s</span>
           </span>
         </FieldRow>
@@ -267,11 +269,12 @@ export function Inspector(p: { h: StepHost; r: Row; i: number; delays: boolean }
         <FieldRow name="Flags" help="Whom it acts on and from where (swap the one running it and the target, act on itself), and whether the script stops when the step can't run.">
           <Tags value={int(r, "data_flags")} bits={h.cmds.flags} onChange={(x) => h.setStep(i, (y) => setInt(y, "data_flags", x))} />
         </FieldRow>
-        <FieldRow name="Only if" help="A conditions id that must hold for the step to run; 0 = none. Conditions are edited elsewhere.">
-          <span className="row nowrap">
-            <NumberBox width={80} value={cond} min={0} max={16777215} onChange={(x) => h.setStep(i, (y) => setInt(y, "condition_id", x))} />
-            {cond === 0 && <span className="weak">none</span>}
-          </span>
+        <FieldRow name="Only if" help="A condition that must hold for the step to run (✏ opens it in the Conditions editor); 0 = none.">
+          <ConditionBox
+            value={cond}
+            from={conditionFrom(h.s.table, r, "condition_id", `${tableTitle(h.cmds, h.s.table)} ${h.s.id}, step ${i + 1}`)}
+            onChange={(x) => h.setStep(i, (y) => setInt(y, "condition_id", x))}
+          />
         </FieldRow>
         <FieldRow name="Note" help="What the step is for, for whoever reads the script later. The server doesn't use it.">
           <TextBox value={text(r, "comments")} onChange={(x) => h.setStep(i, (y) => setText(y, "comments", x))} />

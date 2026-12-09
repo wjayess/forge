@@ -146,12 +146,14 @@ function Panel({ open, close }: { open: boolean; close: () => void }) {
     const r = box.current!.getBoundingClientRect();
     return { u: v.u + (e.clientX - r.left - r.width / 2) / v.scale, v: v.v + (e.clientY - r.top - r.height / 2) / v.scale };
   };
-  const arrow = here && view && here.map === map && { ...uv(here.x, here.y), facing: here.facing };
+  // The camera's marker, on its own map and only over a map there is a picture of.
+  const mapped = !!data && data.tiles.length > 0;
+  const arrow = here && view && mapped && here.map === map && { ...uv(here.x, here.y), facing: here.facing };
 
   return (
     <Surface className="minimap" fill="window-fill" hit={open} style={open ? undefined : { display: "none" }}>
       <div className="row">
-        <Choice value={map ?? 0} width={220} options={maps.map(([id, name]) => ({ value: id, label: name }))} onChange={setMap} />
+        <Choice value={map ?? 0} options={maps.map(([id, name]) => ({ value: id, label: name }))} onChange={setMap} />
         <span className="grow" />
         <button className="small" title="Show where the camera is (or the whole map, when it is on another)" onClick={centre}>
           Centre

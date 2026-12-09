@@ -48,7 +48,7 @@ pub fn load(
         _ => None,
     };
     let ai = match kind.layout {
-        Layout::AiEvents => Some(Box::new(load_ai(conn, world, id, &record)?)),
+        Layout::AiEvents => Some(Box::new(load_ai(conn, world, id)?)),
         _ => None,
     };
     Ok(ListRecord {
@@ -62,29 +62,9 @@ pub fn load(
     })
 }
 
-/// AI events' conditions and free event ids.
-pub(super) fn load_ai(
-    conn: &mut Conn,
-    world: &str,
-    creature: u32,
-    rec: &Record,
-) -> Result<AiInfo, HistoryError> {
-    let conds: Vec<u32> = {
-        let mut v: Vec<u32> = rec
-            .rows(AI_EVENTS.table)
-            .iter()
-            .map(|r| int(r, "condition_id"))
-            .filter(|&x| x > 0)
-            .map(|x| x as u32)
-            .collect();
-        v.sort_unstable();
-        v.dedup();
-        v
-    };
-    let mut info = AiInfo {
-        conditions: condition_texts(conn, world, &conds)?,
-        free_ids: Vec::new(),
-    };
+/// AI events' free event ids.
+pub(super) fn load_ai(conn: &mut Conn, world: &str, creature: u32) -> Result<AiInfo, HistoryError> {
+    let mut info = AiInfo { free_ids: Vec::new() };
     let base = u64::from(creature) * 100;
     let mut taken: Vec<u32> = Vec::new();
     if base + 99 <= u64::from(u32::MAX) && crate::records::sql::has_column(conn, world, AI_EVENTS.table, "id")? {
@@ -105,36 +85,6 @@ pub(super) fn load_ai(
     let more = FREE_EVENT_IDS.saturating_sub(info.free_ids.len()) as u32;
     info.free_ids.extend(next..next.saturating_add(more));
     Ok(info)
-}
-
-/// What conditions `ids` check: id → "Quest rewarded (8): 123".
-pub(super) fn condition_texts(
-    conn: &mut Conn,
-    world: &str,
-    ids: &[u32],
-) -> Result<HashMap<u32, String>, HistoryError> {
-    let mut out = HashMap::new();
-    if ids.is_empty() || !crate::records::sql::has_column(conn, world, "conditions", "type")? {
-        return Ok(out);
-    }
-    let rows: Vec<(u32, i64, i64, i64, i64, i64)> = conn.exec(
-        format!(
-            "SELECT `condition_entry`, `type`, `value1`, `value2`, `value3`, `value4` FROM \
-             {}.`conditions` WHERE `condition_entry` IN ({})",
-            q(world),
-            vec!["?"; ids.len()].join(", ")
-        ),
-        ids.iter().map(|i| Value::from(*i)).collect::<Vec<_>>(),
-    )?;
-    for (c, t, a, b, x, y) in rows {
-        let mut v = vec![a, b, x, y];
-        while v.last() == Some(&0) {
-            v.pop();
-        }
-        let v: Vec<String> = v.iter().map(i64::to_string).collect();
-        out.insert(c, format!("{} ({t}): {}", condition_name(t), v.join(", ")));
-    }
-    Ok(out)
 }
 
 /// Rows of `table` whose `column` is one of `ids` into `rec`, with the table's new-row template
@@ -239,22 +189,14 @@ pub(super) fn load_gossip(
     }
     // Where else its broadcast texts are used (its own greetings and options left out).
     info.broadcast_others = crate::records::broadcast::elsewhere(conn, world, rec, &broadcasts)?;
-    // Conditions and map points named.
-    let mut conds: Vec<u32> = Vec::new();
+    // Map points named.
     let mut pois: Vec<u32> = Vec::new();
-    let push = |v: &mut Vec<u32>, x: i64| {
-        if x > 0 && !v.contains(&(x as u32)) {
-            v.push(x as u32);
-        }
-    };
-    for r in rec.rows(GOSSIP.table) {
-        push(&mut conds, record::int(r, "condition_id"));
-    }
     for r in rec.rows(OPTIONS) {
-        push(&mut conds, record::int(r, "condition_id"));
-        push(&mut pois, record::int(r, "action_poi_id"));
+        let x = record::int(r, "action_poi_id");
+        if x > 0 && !pois.contains(&(x as u32)) {
+            pois.push(x as u32);
+        }
     }
-    info.conditions = condition_texts(conn, world, &conds)?;
     if !pois.is_empty() && crate::records::sql::has_column(conn, world, "points_of_interest", "entry")? {
         let rows: Vec<(u32, String)> = conn.exec(
             format!(
@@ -267,28 +209,4 @@ pub(super) fn load_gossip(
         info.poi.extend(rows);
     }
     Ok(info)
-}
-
-/// A condition type's name (VMaNGOS `ConditionType`).
-pub fn condition_name(t: i64) -> &'static str {
-    const NAMES: &[&str] = &[
-        "None", "Aura", "Item", "Item equipped", "Area", "Reputation at least", "Team", "Skill",
-        "Quest rewarded", "Quest taken", "AD commission aura", "Saved variable",
-        "Active game event", "Can't path to victim", "Race and class", "Level", "Source entry",
-        "Spell", "Instance script", "Quest available", "Nearby creature", "Nearby gameobject",
-        "Quest none", "Item (with bank)", "WoW patch", "Escort", "Active holiday", "Gender",
-        "Is player", "Skill below", "Reputation at most", "Has flag", "Last waypoint", "Map",
-        "Instance data", "Map event data", "Map event active", "Line of sight",
-        "Distance to target", "Is moving", "Has pet", "Health percent", "Mana percent",
-        "In combat", "Reaction", "In group", "Is alive", "Map event targets",
-        "Object is spawned", "Object loot state", "Object fits condition", "PvP rank",
-        "DB guid", "Local time", "Distance to position", "Object GO state", "Nearby player",
-        "Creature group member", "Creature group dead", "Area explored",
-    ];
-    match t {
-        -3 => "Not",
-        -2 => "Or",
-        -1 => "And",
-        t => NAMES.get(t as usize).copied().unwrap_or("Condition"),
-    }
 }

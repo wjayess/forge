@@ -16,21 +16,21 @@
 //   it), "Shared with N others" (`SourceHeader`).
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { call } from "../bridge";
+import { call, useTopic, type AppState } from "../bridge";
 import { change, fromWire, int, RecordData, Row, rows, same, toWire, WireRecord } from "../data/record";
 import { useReading } from "../editor/settle";
 import type { Attachment, Ctx } from "../editor/spec";
 import { Copy, Popover } from "../kit/basics";
 import { Lookup, SearchBox } from "../kit/boxes";
+import type { Target } from "../kit/opener";
 import { notify } from "../kit/toasts";
 import { ask } from "../kit/windows";
 
 // ── The lists' state (in the editor's `side`, key "lists") ──────────────────────────────────────
 
 export type User = { kind: string; id: number; name: string; text: string };
-/** What an AI events list reads besides its rows: what its conditions check, and ids free for
- *  new events. */
-export type AiInfo = { conditions: Record<string, string>; free_ids: number[] };
+/** What an AI events list reads besides its rows: ids free for new events. */
+export type AiInfo = { free_ids: number[] };
 /** `gossip`: a gossip menu's extras (lists/gossip/). `ai`: AI events' extras. */
 export type ListData = {
   kind: string;
@@ -292,6 +292,14 @@ export function useIndex(kind: string, history: number, wanted: boolean): Summar
     };
   }, [k, wanted]); // eslint-disable-line react-hooks/exhaustive-deps
   return got?.k === k ? got.v : null;
+}
+
+/** The lists of a kind as an IdBox's lookup: each named by what the index says first (its
+ *  first user), else by `unnamed` ("Menu 7"); read again when the history moves. */
+export function useListLookup(kind: string, target: Target, unnamed: (s: Summary) => string): Lookup {
+  const history = useTopic<AppState>("app")?.history ?? 0;
+  const all = useIndex(kind, history, true);
+  return useMemo(() => new Lookup((all ?? []).map((s) => [s.id, s.first || unnamed(s)]), target), [all]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 // ── Editing (asks first when the change reaches others) ─────────────────────────────────────────

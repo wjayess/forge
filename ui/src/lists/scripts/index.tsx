@@ -19,6 +19,7 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../../bridge";
 import { int, RecordData, rowsMut, setInt } from "../../data/record";
+import { TARGETS } from "../../data/targets";
 import { useReading } from "../../editor/settle";
 import type { Ctx } from "../../editor/spec";
 import { Copy, Cut } from "../../kit/basics";
@@ -79,7 +80,7 @@ export function ScriptLink(p: { c: Ctx<any>; table: string; id: number; on: bool
 function useIndex(table: string) {
   const [all, setAll] = useState<[number, number, string, number, string][]>([]);
   const lookup = useMemo(
-    () => new Lookup(all.map(([id, n, note, users, first]) => [id, `${note || first || "(no note)"} · ${n === 1 ? "1 step" : `${n} steps`}${users > 1 ? ` · run by ${users}` : ""}`])),
+    () => new Lookup(all.map(([id, n, note, users, first]) => [id, `${note || first || "(no note)"} · ${n === 1 ? "1 step" : `${n} steps`}${users > 1 ? ` · run by ${users}` : ""}`]), TARGETS.script),
     [all],
   );
   const read = () => void call<[number, number, string, number, string][]>("script.index", { table }).then(setAll, () => {});

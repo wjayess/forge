@@ -51,11 +51,11 @@ export const LANGUAGES: Option[] = options([
   [33, "Gutterspeak"],
 ]);
 
-/** What the editor looks names up in: how a text can be said (the script steps' own list) and
- *  the emotes. */
+/** What the editor looks names up in: how a text can be said (the script steps' own list),
+ *  the emotes and the sounds. */
 export function useTextState() {
   const cmds = useCommands();
   const dbc = useDbcNames();
-  return useMemo(() => ({ chat: options(cmds?.options.chat ?? []), emotes: options([[0, "None"], ...dbc.emotes]) }), [cmds, dbc]);
+  return useMemo(() => ({ chat: options(cmds?.options.chat ?? []), emotes: options([[0, "None"], ...dbc.emotes.all]), sounds: dbc.sounds }), [cmds, dbc]);
 }
 export type State = ReturnType<typeof useTextState>;

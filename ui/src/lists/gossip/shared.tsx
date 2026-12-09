@@ -1,6 +1,6 @@
 // What every part of the gossip box uses: a menu's tables, what forge reads beside them, the
 // changes the box makes to their rows (a new greeting or option, words copied to be its own,
-// texts nothing shows any more dropped), and what stands beside a condition.
+// texts nothing shows any more dropped).
 
 import { int, newRow, RecordData, rows, rowsMut, setFloat, setInt, setText, text } from "../../data/record";
 import { Host, kindBlockers, ListsSide, sideOf, update } from "../attached";
@@ -17,7 +17,6 @@ export const VARIANTS = 8;
 
 /** What forge reads about a menu besides its rows (src/web/lists.rs `gossip_json`). */
 export type GossipInfo = {
-  conditions: Record<string, string>;
   text_others: Record<string, number[]>;
   broadcast_others: Record<string, number>;
   poi: Record<string, string>;
@@ -105,8 +104,3 @@ export function reserve(h: Host, info: GossipInfo, texts: number, broadcasts: nu
  *  shared menu asks first). */
 export type Edit = (fn: (d: RecordData) => void) => Promise<boolean>;
 
-/** What a condition checks, after its id. */
-export function conditionText(info: GossipInfo, c: number) {
-  if (c === 0) return null;
-  return <span className="weak">{info.conditions[c] ?? "(described after Save)"}</span>;
-}

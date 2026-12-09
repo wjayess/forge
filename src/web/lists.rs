@@ -67,7 +67,7 @@ pub fn list_json(l: &ListRecord) -> Value {
         "users": l.users.iter().map(user_json).collect::<Vec<_>>(),
         "references": refs.into_iter().map(|(id, items)| json!([id, items])).collect::<Vec<_>>(),
         "gossip": l.gossip.as_deref().map(gossip_json),
-        "ai": l.ai.as_deref().map(|a| json!({ "conditions": by_id(&a.conditions), "free_ids": a.free_ids })),
+        "ai": l.ai.as_deref().map(|a| json!({ "free_ids": a.free_ids })),
     })
 }
 
@@ -75,13 +75,12 @@ fn by_id<T: serde::Serialize>(m: &HashMap<u32, T>) -> Value {
     Value::Object(m.iter().map(|(k, v)| (k.to_string(), json!(v))).collect())
 }
 
-/// A gossip menu's extras: what its conditions check, the other menus
+/// A gossip menu's extras: the other menus
 /// showing its greetings, how often its words are used elsewhere, map points' names, the next
 /// free text ids; and what the layout names (option icons, what an option does, the services
 /// it needs).
 fn gossip_json(g: &lists::GossipInfo) -> Value {
     json!({
-        "conditions": by_id(&g.conditions),
         "text_others": by_id(&g.text_others),
         "broadcast_others": by_id(&g.broadcast_others),
         "poi": by_id(&g.poi),

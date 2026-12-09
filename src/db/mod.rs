@@ -67,7 +67,7 @@ mod spawn_rows;
 mod worker;
 
 pub use kind::{Added, Deleted, RecordKind, Records, Saved};
-pub use kinds::{Attachments, Creature, CreatureSave, Display, Faction, GameObject, Item, NewDisplay, NewScript, Quest, QuestSave, Script, Text};
+pub use kinds::{Attachments, Condition, Creature, CreatureSave, Display, Faction, GameObject, Item, NewDisplay, NewScript, Quest, QuestSave, Script, Text};
 pub use outside::{OutsideState, UpdatesState};
 pub use session::Session;
 pub use spawn_rows::{Entrance, EquipItem, FoundSpawn, Spawn, SpawnCounts, SpawnHit, TemplateEntry};
@@ -508,14 +508,14 @@ impl Db {
         self.inbox.ask(|s| s.scan(true, true));
     }
 
-    /// List the VMaNGOS updates in `folder` not run yet (`None`: no folder was found).
-    pub fn list_updates(&self, folder: Option<std::path::PathBuf>) {
-        self.inbox.ask(move |s| s.updates_in(folder));
+    /// List the VMaNGOS updates not run yet, every database's (`None`: no folder was found).
+    pub fn list_updates(&self, updates: Option<crate::changes::updates::Updates>) {
+        self.inbox.ask(move |s| s.updates_in(updates));
     }
 
-    /// Run the VMaNGOS updates in `folder` not run yet, then take a new snapshot.
-    pub fn import_updates(&self, folder: std::path::PathBuf) {
-        self.inbox.ask(move |s| s.import(folder));
+    /// Run the VMaNGOS updates not run yet, every database's, then take a new snapshot.
+    pub fn import_updates(&self, updates: crate::changes::updates::Updates) {
+        self.inbox.ask(move |s| s.import(updates));
     }
 }
 

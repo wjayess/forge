@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTopic } from "../../bridge";
 import { Copy, Cut, Help } from "../../kit/basics";
 import { SearchBox } from "../../kit/boxes";
-import { claimArrows } from "../../kit/keyboard";
+import { claimArrows, lineAfter } from "../../kit/keyboard";
 import { ask, defineWindow, PromptButton, Window } from "../../kit/windows";
 import { OutsideBox } from "./outside";
 import { Lit, Records, restoreChange, restoreRecord, Shown } from "./records";
@@ -59,7 +59,7 @@ function ChangesBody({ c }: { c: Changes }) {
     if (all.length === 0) return;
     const h = keys.current.hot;
     const i = h ? all.findIndex((r) => r.key === h.key && r.change === h.change) : -1;
-    const next = fromSearch || i < 0 ? (down ? 0 : all.length - 1) : Math.max(0, Math.min(all.length - 1, i + (down ? 1 : -1)));
+    const next = fromSearch || i < 0 ? (down ? 0 : all.length - 1) : lineAfter(all.length, i, down);
     setHot(all[next]);
   };
   useEffect(() => claimArrows("records", (down) => light(down)), []); // eslint-disable-line react-hooks/exhaustive-deps

@@ -8,7 +8,7 @@
 // spec.tsx (the tabs, sections and fields, as data) and wizard.tsx (✚ New quest).
 
 import { useMemo } from "react";
-import { useCreatureNames, useDbcNames, useItemNames } from "../../data/names";
+import { useCreatureNames, useDbcNames, useItemNames, useWorldNames } from "../../data/names";
 import { defineEditor } from "../../editor/define";
 import { Catalog, Extra, names, Names, State } from "./shared";
 import { spec } from "./spec";
@@ -22,7 +22,8 @@ export const QuestEditor = defineEditor<Extra, Catalog, Names, State>({
     const dbc = useDbcNames();
     const creatures = useCreatureNames();
     const items = useItemNames();
-    return useMemo(() => ({ dbc, creatures, items }), [dbc, creatures, items]);
+    const world = useWorldNames();
+    return useMemo(() => ({ dbc, world, creatures, items }), [dbc, world, creatures, items]);
   },
   spec,
 });

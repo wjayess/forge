@@ -20,13 +20,12 @@ export function NewFaction(p: WizardProps & { n: Names; st: State }) {
   const full = p.n.places.size >= 64;
   return (
     <Wizard
-      title="New faction"
       noun="faction"
+      name={name}
       w={w}
       p={p}
       blocker={name.trim() === "" ? "Give it a name" : null}
       after="Who starts at what standing, and its enemies and friends, are set in the editor afterwards."
-      idHelp="Its id: the next free one, taken again when it's created."
       onCreate={() => w.create({ name, parent, reputation, like })}
     >
       <FieldRow name="Name" help="What players see: in the reputation list, and on a creature of it.">

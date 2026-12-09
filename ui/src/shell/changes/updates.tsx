@@ -12,9 +12,9 @@ async function importUpdates(c: Changes) {
     title: "Import VMaNGOS updates",
     body: (
       <>
-        <span>{`Run ${n === 1 ? "the VMaNGOS update" : `the ${n} VMaNGOS updates`} on the world database?`}</span>
-        <span>forge checks for rows changed outside it first, runs them oldest first, then takes a new snapshot.</span>
-        <span>Rows they change on records you changed are listed for you to Keep or Discard; the rest is accepted.</span>
+        <span>{`Run ${n === 1 ? "the VMaNGOS update" : `the ${n} VMaNGOS updates`}, each on its database?`}</span>
+        <span>forge checks the world database for rows changed outside it first, runs them oldest first, then takes a new snapshot.</span>
+        <span>Rows they change in the world on records you changed are listed for you to Keep or Discard; the rest is accepted.</span>
         <span>An update can't be undone, except from a backup of the database.</span>
       </>
     ),
@@ -27,8 +27,8 @@ async function importUpdates(c: Changes) {
   if (pick === "yes") run("changes.import");
 }
 
-/** The VMaNGOS updates the world database hasn't had: Import runs them, so forge knows which
- *  rows they changed. */
+/** The VMaNGOS updates the server's databases haven't had: Import runs them, so forge knows
+ *  which world rows they changed. */
 export function UpdatesLines({ c }: { c: Changes }) {
   // Listed again each time the window opens (quietly: not connected says so elsewhere).
   useEffect(() => void call("changes.updates", {}).catch(() => undefined), []);
@@ -40,7 +40,7 @@ export function UpdatesLines({ c }: { c: Changes }) {
     <>
       <div className="row">
         <span className="weak nowrap">VMaNGOS updates</span>
-        <Help text="The world database's updates in the VMaNGOS source (sql/migrations, the _world files). Import runs the ones it hasn't had, the way VMaNGOS' own scripts would, and takes a new snapshot: the rows they change on records you changed are listed above to Keep or Discard, the rest is accepted. Updates for the other databases (characters, logon) are not forge's: run those as before." />
+        <Help text="The server's database updates in the VMaNGOS source (sql/migrations): world, characters, logon and logs, each named on its line. Import runs the ones not run yet, oldest first, each on its own database with mangosd.conf's login for it, the way VMaNGOS' own scripts would. The world's are checked against the snapshot and a new one is taken: the rows they change on records you changed are listed above to Keep or Discard, the rest is accepted." />
         <Cut className={u.error ? "amber" : ""}>{state}</Cut>
         {n > 0 && (
           <button className="small" disabled={off} title="Run them, oldest first" onClick={() => void importUpdates(c)}>
@@ -55,9 +55,10 @@ export function UpdatesLines({ c }: { c: Changes }) {
       </div>
       {n > 0 && (
         <div className="changes-updates scroll">
-          {u.pending.map(([id, what]) => (
-            <div className="row" key={id}>
+          {u.pending.map(([id, db, what]) => (
+            <div className="row" key={`${db}/${id}`}>
               <span className="mono nowrap weak small">{id}</span>
+              <span className="nowrap weak small">{db}</span>
               <Cut className="small">{what}</Cut>
             </div>
           ))}

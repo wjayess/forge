@@ -7,13 +7,18 @@ import { Findable, Tabs } from "../kit/layout";
 import { Preview } from "../kit/modelview";
 import { AdvancedView, SectionView } from "./fields";
 import type { Place } from "./place";
-import type { Ctx, EditorSpec } from "./spec";
+import type { Ctx, EditorSpec, TabSpec } from "./spec";
+
+/** The tabs the record shows (a tab's `when`). */
+function shownTabs<X>(spec: EditorSpec<X>, c: Ctx<X>): TabSpec<X>[] {
+  return spec.tabs.filter((t) => !t.when || t.when(c));
+}
 
 /** Every field "Find a field" lists: the specs' fields and what their sections name besides
- *  (`find`), without the sections the record doesn't show (`when`). */
+ *  (`find`), without the tabs and sections the record doesn't show (`when`). */
 function findable<X>(spec: EditorSpec<X>, c: Ctx<X>): Findable[] {
   const out: Findable[] = [];
-  for (const t of spec.tabs) {
+  for (const t of shownTabs(spec, c)) {
     if ("advanced" in t) {
       out.push({ label: "Every column", tab: t.name, rare: false, section: "" });
       continue;
@@ -37,7 +42,9 @@ export function Contents<X>(p: {
   const { spec, c, place } = p;
   // `when` depends on the record: recounted as it changes.
   const fields = useMemo(() => findable(spec, c), [spec, c.rec, c.at]); // eslint-disable-line react-hooks/exhaustive-deps
-  const current = spec.tabs.find((t) => t.name === place.tab) ?? spec.tabs[0];
+  const tabs = shownTabs(spec, c);
+  // A tab the record stopped showing: the first one instead.
+  const current = tabs.find((t) => t.name === place.tab) ?? tabs[0];
   const find = (f: Findable) => {
     place.setTab(f.tab);
     if (f.rare) place.openOther(`${f.tab}/${f.section}`);
@@ -56,7 +63,7 @@ export function Contents<X>(p: {
           </span>
         ))}
       </div>
-      <Tabs tabs={spec.tabs.map((t) => t.name)} tab={current.name} onTab={place.setTab} fields={fields} onFind={find} />
+      <Tabs tabs={tabs.map((t) => t.name)} tab={current.name} onTab={place.setTab} fields={fields} onFind={find} />
       <div className="detail">
         <div className="scroll sections" ref={place.body} key={current.name} onScroll={(e) => (place.scrollNow.current = e.currentTarget.scrollTop)}>
           {"advanced" in current ? (

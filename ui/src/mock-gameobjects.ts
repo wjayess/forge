@@ -100,7 +100,7 @@ export function goCall(fn: string, args: any): { value: unknown } | null {
             users: [{ kind: "object", id: 31, name: "Old Lion Statue", text: "Old Lion Statue (object 31)" }],
             references: [],
             gossip: {
-              conditions: {}, text_others: {}, broadcast_others: { 5000: 2 }, poi: {}, next_text: 900000, next_broadcast: 900000,
+              text_others: {}, broadcast_others: { 5000: 2 }, poi: {}, next_text: 900000, next_broadcast: 900000,
               icons: [[0, "Chat"], [1, "Vendor"], [2, "Taxi"]],
               actions: [[1, "Talk", 1, 0], [3, "Sell", 128, 1]],
               npc_flags: [[1, "Gossip"], [128, "Vendor"]],

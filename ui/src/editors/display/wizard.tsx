@@ -16,8 +16,10 @@ export function NewDisplay(p: WizardProps & { n: Names }) {
   const [model, setModel] = useState(0);
   const w = useWizard("display", p);
   const blocker = base === 0 && model === 0 ? "Pick a display to copy or a model" : null;
+  // Named by its model, as the list names a display.
+  const label = p.n.models.name(model) ?? p.n.displays.name(base)?.split(" · ")[0] ?? "";
   return (
-    <Wizard title="New display" noun="display" w={w} p={p} blocker={blocker} after="Its look, voice and sizes are set in the editor afterwards." idHelp="Its id: the next free one, taken again when it's created." onCreate={() => w.create({ base, model, label: p.n.models.name(model) ?? p.n.displays.name(base)?.split(" · ")[0] ?? "copy" })}>
+    <Wizard noun="display" name={label} w={w} p={p} blocker={blocker} after="Its look, voice and sizes are set in the editor afterwards." onCreate={() => w.create({ base, model, label: label || "copy" })}>
       <FieldRow name="Copy of" help="The display it starts as: its model, skins, size, click voice, humanoid look (as a look of its own, so changing it never changes the original) and server values. 0 = start plain, on the model below. The display open in the editor, else the one the creature selected in the world wears, is filled in.">
         <IdBox value={base} onChange={setBase} lookup={p.n.displays} />
       </FieldRow>

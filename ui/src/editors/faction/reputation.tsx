@@ -12,7 +12,7 @@ import { Extra, rankText, REP_FLAGS } from "./shared";
 
 const STARTS: Slots = {
   title: "Starting standing",
-  help: "Who starts with what standing with it: a line per group of races and classes (the first line that fits a new character is theirs, so a line for everyone goes last). Anyone no line fits starts at 0 (Neutral), with the faction hidden until they meet it. Only read while it has a place in the reputation list (General).",
+  help: "Who starts with what standing with it: a line per group of races and classes (the first line that fits a new character is theirs, so a line for everyone goes last). Anyone no line fits starts at 0 (Neutral), with the faction hidden until they meet it.",
   n: 4,
   cols: ["base_rep_race_mask", "base_rep_class_mask", "base_rep_value", "reputation_flags"],
   used: 4,
@@ -37,7 +37,7 @@ export function StartsBox({ rc }: { rc: RowCtx<Extra> }) {
         <Tags key="r" value={int(r, `base_rep_race_mask${k}`)} bits={RACE_BITS} presets={[["Alliance", ALLIANCE], ["Horde", HORDE]]} onChange={(v) => set(`base_rep_race_mask${k}`, v)} />,
         <Tags key="c" value={int(r, `base_rep_class_mask${k}`)} bits={CLASS_BITS} onChange={(v) => set(`base_rep_class_mask${k}`, v)} />,
         <span className="row nowrap" key="v">
-          <NumberBox width={80} value={int(r, `base_rep_value${k}`)} min={-42000} max={42999} onChange={(v) => set(`base_rep_value${k}`, v)} />
+          <NumberBox value={int(r, `base_rep_value${k}`)} min={-42000} max={42999} onChange={(v) => set(`base_rep_value${k}`, v)} />
           <span className="weak">{rankText(int(r, `base_rep_value${k}`))}</span>
         </span>,
         <Tags key="f" value={int(r, `reputation_flags${k}`)} bits={REP_FLAGS} onChange={(v) => set(`reputation_flags${k}`, v)} />,

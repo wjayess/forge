@@ -21,7 +21,7 @@ import { Opener, ProvideOpener } from "../kit/opener";
 import { notify } from "../kit/toasts";
 import { Cover, Hold, openWindow, useLater, useLeaveGuard, Window } from "../kit/windows";
 import { Contents } from "./Contents";
-import { DeletePrompt } from "./delete";
+import { DeletePrompt, useDeleteBlock } from "./delete";
 import { useHalves } from "./halves";
 import { Header } from "./Header";
 import { opening, useKeep } from "./kept";
@@ -69,7 +69,8 @@ export function RecordEditor<X>(props: {
   // Ctrl/⌘+S: Save, while there is something to save (a greyed Save does nothing).
   useSaveKey(s.dirty ? () => void s.save() : null);
 
-  const deleteOff = !app.connected ? NEEDS_DATABASE : s.dirty ? "Save or revert your changes first" : null;
+  const blocked = useDeleteBlock(spec.key, s.ctx?.loaded.id ?? null, app.history, !!spec.canDelete && app.connected);
+  const deleteOff = !app.connected ? NEEDS_DATABASE : s.dirty ? "Save or revert your changes first" : blocked;
   const halves = useHalves({
     body: place.body,
     onRecord: start.first !== null,

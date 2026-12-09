@@ -16,13 +16,12 @@ export function NewScript(p: WizardProps) {
   const w = useWizard("script", p);
   return (
     <Wizard
-      title="New script"
       noun="script"
+      name={comment}
       w={w}
       p={p}
       blocker={cmds ? null : "Reading what steps can do…"}
       after="Its values, and more steps, are set in the editor afterwards. Another script starts it with a “Start a script” step."
-      idHelp="Its id among the generic scripts: the next free one, taken again when it's created."
       onCreate={() => w.create({ command, comment })}
     >
       <FieldRow name="First step" help="What it does first. A Say step's words are written in the editor afterwards.">

@@ -120,6 +120,13 @@ export function ModelView({ size }: { size: number | string }) {
   }, []);
 
   const status = state?.status ?? "loading";
+  // Nothing to show: the last picture goes, so it never shows behind or after the note.
+  useEffect(() => {
+    if (status !== "none") return;
+    const c = canvas.current;
+    c?.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+    setHas(false);
+  }, [status]);
   // The picture shows once there is one of what this view is for; a changed look keeps the
   // last one until the new model stands.
   const shows = has && status === "ready";

@@ -4,7 +4,7 @@
 // list on the left recordlist.tsx.)
 
 import { ReactNode, RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { Cut, Help, Popover } from "./basics";
+import { Cut, Named, Popover } from "./basics";
 import { SearchBox } from "./boxes";
 
 // ── Rows ────────────────────────────────────────────────────────────────────────────────────────
@@ -14,8 +14,7 @@ import { SearchBox } from "./boxes";
 export function Label({ name, help }: { name: string; help?: string }) {
   return (
     <div className="label">
-      <span>{name}</span>
-      {help && <Help text={help} />}
+      <Named name={name} help={help} />
     </div>
   );
 }
@@ -49,8 +48,7 @@ export function FieldBlock(props: { name: string; help?: string; children: React
 export function Heading({ title, help }: { title: string; help?: string }) {
   return (
     <h3 className="heading">
-      {title}
-      {help && <Help text={help} />}
+      <Named name={title} help={help} />
     </h3>
   );
 }
@@ -59,8 +57,9 @@ export function Heading({ title, help }: { title: string; help?: string }) {
 export function SubHeading({ title, help }: { title: string; help?: string }) {
   return (
     <div className="subheading" data-field={title}>
-      <span className="strong">{title}</span>
-      {help && <Help text={help} />}
+      <span className="strong">
+        <Named name={title} help={help} />
+      </span>
     </div>
   );
 }

@@ -70,7 +70,8 @@ type FieldBase<X> = {
   help: string;
   /** Rarely used: under the section's collapsed Other. */
   rare?: boolean;
-  /** Read-only text right after the box: units, "× the model's 1.2 = 2.4", warnings. */
+  /** Right after the box: units, "× the model's 1.2 = 2.4", warnings, or a button that acts
+   *  on the value (a voice's ▶). */
   note?: (c: RowCtx<X>) => ReactNode;
   /** A second line under the box (buttons that act on the value). */
   under?: (c: RowCtx<X>) => ReactNode;
@@ -83,8 +84,8 @@ export type FieldSpec<X = {}> =
   | (FieldBase<X> & { kind: "area"; col: string; rows?: number })
   /** One of several named values. */
   | (FieldBase<X> & { kind: "choice"; col: string; options: Option[] | ((c: RowCtx<X>) => Option[]) })
-  /** An id with its name, 🔍 search and 📋 (0 = none). */
-  | (FieldBase<X> & { kind: "id"; col: string; lookup: Lookup })
+  /** An id box: the name of what it names, 📋 and ✏ (0 = "None", or `zero`). */
+  | (FieldBase<X> & { kind: "id"; col: string; lookup: Lookup; zero?: string })
   /** A slider over the `count(c)` options 0…count−1 (a plain number box while the count is
    *  unknown). A stored value outside is put back in range, unless `hold(c)`. */
   | (FieldBase<X> & { kind: "slider"; col: string; count: (c: RowCtx<X>) => number | undefined; hold?: (c: RowCtx<X>) => boolean })
@@ -114,10 +115,12 @@ export type SectionSpec<X = {}> = {
   find?: string[];
 };
 
-export type TabSpec<X = {}> =
-  | { name: string; sections: SectionSpec<X>[] }
+/** A tab: shown only while `when` says so, if it has one (a faction's Reputation). */
+export type TabSpec<X = {}> = { name: string; when?: (c: Ctx<X>) => boolean } & (
+  | { sections: SectionSpec<X>[] }
   /** Every column of these tables, as stored (`fixed` ones read only). */
-  | { name: string; advanced: AdvancedPart[] };
+  | { advanced: AdvancedPart[] }
+);
 
 /** A table on the Advanced tab: every column as stored; `fixed` ones read only, `money` ones
  *  as gold / silver / copper (while not negative). */

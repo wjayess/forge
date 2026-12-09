@@ -3,6 +3,7 @@
 
 import { int, text } from "../../data/record";
 import { TARGETS } from "../../data/targets";
+import type { CreatureStats } from "../../data/creatureStats";
 import { CreatureDisplayNames, DbcNames, FactionNames } from "../../data/names";
 import type { Ctx, RowCtx } from "../../editor/spec";
 import { mainRow } from "../../editor/fields";
@@ -114,6 +115,8 @@ export type State = {
   factions: FactionNames;
   displays: CreatureDisplayNames;
   listNames: Map<string, string>;
+  /** What its stats are worked out from; null until read. */
+  stats: CreatureStats | null;
 };
 
 // ── Shared bits ─────────────────────────────────────────────────────────────────────────────────

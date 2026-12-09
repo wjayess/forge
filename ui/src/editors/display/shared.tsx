@@ -58,9 +58,9 @@ export function names(cat: Catalog | undefined) {
   return {
     items,
     displays: new Lookup(c.displays.map(([id, t]) => [id, t]), TARGETS.display),
-    models: new Lookup(c.models.map(([id, n]) => [id, n])),
+    models: new Lookup(c.models.map(([id, n]) => [id, n]), TARGETS.model),
     model: new Map(c.models.map(([id, name, path, scale]) => [id, { name, path, scale }])),
-    itemLooks: new Lookup(c.item_looks),
+    itemLooks: new Lookup(c.item_looks, TARGETS.itemLook),
     voices: [{ value: 0, label: "None" }, ...c.voices.map(([id, n]) => ({ value: id, label: n }))] as Option[],
     voice: new Map(c.voices.map(([id, , hello, goodbye, pissed]) => [id, { hello, goodbye, pissed }])),
     soundSets: [{ value: 0, label: "The model's own" }, ...c.sound_sets.map(([id, n]) => ({ value: id, label: `Like ${n}` }))] as Option[],

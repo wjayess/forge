@@ -41,6 +41,13 @@ fn kind_key(k: K) -> &'static str {
         K::Yd => "yd",
         K::Page => "page",
         K::Condition => "condition",
+        K::Map => "map",
+        K::Zone => "zone",
+        K::Focus => "spell_focus",
+        K::Language => "language",
+        K::PageLook => "page_look",
+        K::AuctionHouse => "auction_house",
+        K::TaxiPath => "taxi_path",
     }
 }
 

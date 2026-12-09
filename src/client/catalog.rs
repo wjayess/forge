@@ -1,5 +1,6 @@
-//! Names for the ids the editors show: spells, factions, zones, quest categories and types,
-//! emotes and skills from the client's tables ([`crate::client::dbc`]), read once at startup, and
+//! Names for the ids the editors show: spells, factions, zones, maps, quest categories and
+//! types, emotes, skills, sounds, flight paths, mail templates, random suffixes, pet spell
+//! lists, blood, spell focuses, languages, auction houses and page looks from the client's tables ([`crate::client::dbc`]), read once at startup, and
 //! [`Lookup`], the id ↔ name list every id field searches.
 
 use std::collections::HashMap;
@@ -61,6 +62,24 @@ pub struct Catalogs {
     pub item_sets: Lookup,
     /// `LockType.dbc`: what a lock's skill case needs (Lockpicking, Herbalism, Mining…).
     pub lock_types: Lookup,
+    pub maps: Lookup,
+    /// `SoundEntries.dbc`: its name ("FrostImpact").
+    pub sounds: Lookup,
+    /// `TaxiPath.dbc`: "From → To" by its two `TaxiNodes`.
+    pub taxi_paths: Lookup,
+    /// `MailTemplate.dbc`: its subject.
+    pub mails: Lookup,
+    /// `ItemRandomProperties.dbc`: "of the Bear".
+    pub suffixes: Lookup,
+    /// `CreatureSpellData.dbc`: its spells' names (a pet's action bar).
+    pub pet_spells: Lookup,
+    /// `UnitBloodLevels.dbc`: the colour of the blood it splats ("Red").
+    pub bloods: Lookup,
+    pub spell_focus: Lookup,
+    pub languages: Lookup,
+    pub auction_houses: Lookup,
+    /// `PageTextMaterial.dbc`: what a page looks like (Parchment, Stone…).
+    pub page_looks: Lookup,
     /// `Lock.dbc`: lock id → its cases (any one of them opens it).
     pub locks: HashMap<u32, Vec<LockCase>>,
 }
@@ -155,6 +174,20 @@ impl Catalogs {
 /// (file, name field, rank field) for each catalog; Spell.dbc names carry their rank.
 const SPELL_NAME: usize = 120;
 const SPELL_RANK: usize = 129;
+/// `Map.dbc`: its (English) name.
+const MAP_NAME: usize = 4;
+/// `SoundEntries.dbc`: its name.
+const SOUND_NAME: usize = 2;
+/// `ItemRandomProperties.dbc`: its (English) name, "of the Bear".
+const SUFFIX_NAME: usize = 7;
+/// `AuctionHouse.dbc`: its (English) name.
+const AUCTION_HOUSE_NAME: usize = 4;
+/// `TaxiNodes.dbc`: its (English) name.
+const TAXI_NODE_NAME: usize = 5;
+/// `UnitBloodLevels.dbc`: the `UnitBlood.dbc` row it splats (at the highest violence level).
+const BLOOD_LEVEL_BLOOD: usize = 3;
+/// `UnitBlood.dbc`: its first ground splat texture.
+const BLOOD_SPLAT: usize = 5;
 /// `Faction.dbc`: its (English) name.
 const FACTION_NAME: usize = 19;
 /// `FactionTemplate.dbc`: the faction a template belongs to.
@@ -181,6 +214,17 @@ fn load_catalogs(mut catalogs: ResMut<Catalogs>, world_assets: Option<Res<WorldA
     catalogs.skills = read("SkillLine.dbc", 3);
     catalogs.lock_types = read("LockType.dbc", LOCK_TYPE_NAME);
     catalogs.item_sets = read("ItemSet.dbc", 1);
+    catalogs.maps = read("Map.dbc", MAP_NAME);
+    catalogs.sounds = read("SoundEntries.dbc", SOUND_NAME);
+    catalogs.mails = read("MailTemplate.dbc", 1);
+    catalogs.suffixes = read("ItemRandomProperties.dbc", SUFFIX_NAME);
+    catalogs.spell_focus = read("SpellFocusObject.dbc", 1);
+    catalogs.languages = read("Languages.dbc", 1);
+    catalogs.auction_houses = read("AuctionHouse.dbc", AUCTION_HOUSE_NAME);
+    catalogs.page_looks = read("PageTextMaterial.dbc", 1);
+    let nodes = read("TaxiNodes.dbc", TAXI_NODE_NAME);
+    catalogs.taxi_paths = joined(&mut chain, "TaxiPath.dbc", &[1, 2], " → ", &nodes);
+    catalogs.bloods = bloods(&mut chain);
     catalogs.read_factions(&mut chain);
     catalogs.locks = match Dbc::open(&mut chain, "DBFilesClient\\Lock.dbc") {
         Ok(d) => lock_cases(&d),
@@ -208,6 +252,59 @@ fn load_catalogs(mut catalogs: ResMut<Catalogs>, world_assets: Option<Res<WorldA
             Lookup::default()
         }
     };
+    catalogs.pet_spells = joined(&mut chain, "CreatureSpellData.dbc", &[1, 2, 3, 4], ", ", &catalogs.spells);
+}
+
+/// A table whose rows are named by other ids in them (`fields`), each said by `names` and
+/// joined with `sep`: a flight path by its two stops, a pet's spell list by its spells.
+fn joined(chain: &mut Chain, path: &str, fields: &[usize], sep: &str, names: &Lookup) -> Lookup {
+    match Dbc::open(chain, &format!("DBFilesClient\\{path}")) {
+        Ok(d) => Lookup::new(
+            (0..d.len())
+                .map(|r| {
+                    let parts: Vec<String> = fields
+                        .iter()
+                        .map(|&f| d.u32(r, f))
+                        .filter(|&id| id != 0)
+                        .map(|id| names.name(id).map_or_else(|| id.to_string(), str::to_string))
+                        .collect();
+                    (d.u32(r, 0), parts.join(sep))
+                })
+                .collect(),
+        ),
+        Err(e) => {
+            warn!("forge: {path} unavailable, its ids show without names ({e:#})");
+            Lookup::default()
+        }
+    }
+}
+
+/// `UnitBloodLevels.dbc` named by the colour of its `UnitBlood.dbc` splat
+/// ("textures\\BloodSplats\\BloodSplatGreen01" → "Green").
+fn bloods(chain: &mut Chain) -> Lookup {
+    let open = |chain: &mut Chain, path: &str| Dbc::open(chain, &format!("DBFilesClient\\{path}"));
+    let (levels, blood) = match (open(chain, "UnitBloodLevels.dbc"), open(chain, "UnitBlood.dbc")) {
+        (Ok(l), Ok(b)) => (l, b),
+        (Err(e), _) | (_, Err(e)) => {
+            warn!("forge: the blood tables are unavailable, blood shows without names ({e:#})");
+            return Lookup::default();
+        }
+    };
+    let colour: HashMap<u32, String> = (0..blood.len())
+        .map(|r| {
+            let splat = blood.str(r, BLOOD_SPLAT).rsplit('\\').next().unwrap_or("");
+            let word = splat.trim_start_matches("BloodSplat").trim_end_matches(|c: char| c.is_ascii_digit());
+            (blood.u32(r, 0), word.to_string())
+        })
+        .collect();
+    Lookup::new(
+        (0..levels.len())
+            .map(|r| {
+                let b = levels.u32(r, BLOOD_LEVEL_BLOOD);
+                (levels.u32(r, 0), colour.get(&b).cloned().unwrap_or_else(|| format!("Blood {b}")))
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

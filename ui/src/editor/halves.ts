@@ -28,7 +28,7 @@ export function useHalves(p: { body: RefObject<HTMLDivElement | null>; onRecord:
   };
   /** Where Tab stops in the open tab: typing boxes, id boxes and dropdowns, in order. */
   const stops = () =>
-    [...(p.body.current?.querySelectorAll<HTMLElement>("input, textarea, button.choice, button.id-open") ?? [])].filter((el) => {
+    [...(p.body.current?.querySelectorAll<HTMLElement>("input, textarea, button.choice") ?? [])].filter((el) => {
       if ((el as HTMLInputElement).disabled || el.offsetParent === null) return false;
       if (el instanceof HTMLInputElement) return el.type !== "checkbox" && el.type !== "range" && !el.classList.contains("search-input");
       return true;

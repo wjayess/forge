@@ -36,7 +36,7 @@ function Emotes({ c, st }: { c: C; st: State }) {
       fill={(x, k) => setInt(x, `emote_id${k}`, 1)}
       cells={(k) => [
         <Choice key="e" value={int(r, `emote_id${k}`)} options={st.emotes} onChange={(v) => rc.setRow((x) => setInt(x, `emote_id${k}`, v))} />,
-        <NumberBox key="d" width={70} value={int(r, `emote_delay${k}`)} min={0} max={16777215} onChange={(v) => rc.setRow((x) => setInt(x, `emote_delay${k}`, v))} />,
+        <NumberBox key="d" value={int(r, `emote_delay${k}`)} min={0} max={16777215} onChange={(v) => rc.setRow((x) => setInt(x, `emote_delay${k}`, v))} />,
       ]}
     />
   );
@@ -88,7 +88,7 @@ export function spec(st: State): Omit<EditorSpec<Extra>, "key"> {
               { kind: "area", col: "female_text", label: "For female players", help: "The words when the player is female (\"$Ghis:her;\" in the words does the same for one word). Empty = the words above." },
               { kind: "choice", col: "chat_type", label: "Said as", help: "How it shows: said, yelled (heard further), an emote line, a boss emote across the screen, a whisper to the target… A script's Say step can say it another way.", options: () => st.chat },
               { kind: "choice", col: "language_id", label: "Language", help: "The language it's said in. A player who doesn't speak it sees it garbled; Universal is understood by everyone.", options: LANGUAGES },
-              { kind: "int", col: "sound_id", label: "Sound", help: "A sound played with it (SoundEntries.dbc id): a voiced line. 0 = none." },
+              { kind: "id", col: "sound_id", lookup: st.sounds, label: "Sound", help: "A sound played with it (SoundEntries.dbc): a voiced line. 0 = none." },
             ],
             after: (c) => <Emotes c={c} st={st} />,
             find: ["Emotes"],

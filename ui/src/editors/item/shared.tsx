@@ -3,7 +3,7 @@
 
 import { float, int } from "../../data/record";
 import { TARGETS } from "../../data/targets";
-import { DbcNames, LockNames } from "../../data/names";
+import { DbcNames, LockNames, WorldNames } from "../../data/names";
 import type { Ctx, RowCtx } from "../../editor/spec";
 import { mainRow } from "../../editor/fields";
 import { Lookup, Option, options } from "../../kit/boxes";
@@ -103,7 +103,7 @@ export function names(cat: Catalog | undefined) {
     t,
     list,
     items: new Lookup(items.map(([id, n]) => [id, n]), TARGETS.item),
-    displays: new Lookup((cat?.displays ?? []).map(([id, icon]) => [id, user.has(id) ? `${icon} · ${user.get(id)}` : icon])),
+    displays: new Lookup((cat?.displays ?? []).map(([id, icon]) => [id, user.has(id) ? `${icon} · ${user.get(id)}` : icon]), TARGETS.itemModel),
     groups: [...groups].sort((a, b) => a[0] - b[0]),
     quality,
     qualities: t.qualities.map(([value, label, color]) => ({ value, label, color })) as Option[],
@@ -116,7 +116,7 @@ export function names(cat: Catalog | undefined) {
 export type Names = ReturnType<typeof names>;
 
 /** The names the item editor shows besides its own catalog. */
-export type State = { dbc: DbcNames; quests: Lookup; locks: LockNames; listNames: Map<string, string> };
+export type State = { dbc: DbcNames; world: WorldNames; quests: Lookup; locks: LockNames; listNames: Map<string, string> };
 
 // ── Rules ───────────────────────────────────────────────────────────────────────────────────────
 

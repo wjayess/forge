@@ -3,7 +3,7 @@
 
 import { int, setInt } from "../../data/record";
 import { TARGETS } from "../../data/targets";
-import { DbcNames } from "../../data/names";
+import { DbcNames, WorldNames } from "../../data/names";
 import * as R from "../../data/questRewards";
 import { GoTo } from "../../editor/spawns";
 import type { Ctx } from "../../editor/spec";
@@ -79,7 +79,7 @@ export function names(cat: Catalog | undefined) {
 }
 export type Names = ReturnType<typeof names>;
 
-export type State = { dbc: DbcNames; creatures: Lookup; items: Lookup };
+export type State = { dbc: DbcNames; world: WorldNames; creatures: Lookup; items: Lookup };
 export type All = { n: Names; st: State };
 
 // ── Shared bits ─────────────────────────────────────────────────────────────────────────────────
@@ -88,11 +88,11 @@ export const { row, setRow, rowCtx } = mainRow<Extra>(T);
 export const range = (c: C, col: string): [number, number] => c.loaded.record.limits[`${T}.${col}`] ?? [-2147483648, 2147483647];
 
 /** A number box on the edited quest row. */
-export function Num(p: { c: C; col: string; width?: number }) {
+export function Num(p: { c: C; col: string }) {
   const r = row(p.c);
   if (!r) return null;
   const [lo, hi] = range(p.c, p.col);
-  return <NumberBox width={p.width} value={int(r, p.col)} min={lo} max={hi} onChange={(v) => setRow(p.c, (x) => setInt(x, p.col, v))} />;
+  return <NumberBox value={int(r, p.col)} min={lo} max={hi} onChange={(v) => setRow(p.c, (x) => setInt(x, p.col, v))} />;
 }
 
 /** An id box on the edited quest row (`negative`: the column holds it negated). */

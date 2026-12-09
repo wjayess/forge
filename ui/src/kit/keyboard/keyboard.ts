@@ -9,6 +9,7 @@ import { choiceKeys, claims } from "./claims";
 import { escStack } from "./esc";
 import { focusedBox } from "./focusedBox";
 import { menuLines } from "./menuLines";
+import { noteKey } from "./wrap";
 import { keyOwner } from "./owner";
 import { modalOpen, PLAIN, popoverOpen, topLayer, typeInto, typingBox, TypingBox } from "./page";
 
@@ -79,6 +80,7 @@ class Keyboard {
   }
 
   private readonly keyDown = (e: KeyboardEvent) => {
+    noteKey(e);
     const p = new Press(e);
     if (this.stepDropdown(p)) return;
     this.leaveListField(p);
@@ -113,7 +115,7 @@ class Keyboard {
   private readonly tabFromOpenList: Rule = (p) => {
     if (p.key !== "Tab" || !popoverOpen() || !p.plain) return false;
     p.take();
-    if (!document.querySelector("button.choice.open, button.id-open.open")) return true;
+    if (!document.querySelector("button.choice.open")) return true;
     escStack.press();
     const back = p.e.shiftKey;
     setTimeout(() => {
@@ -230,15 +232,18 @@ class Keyboard {
     return true;
   };
 
-  /** Enter in a popup presses its Submit (while it can be clicked). Not from a typing box
-   *  (Enter leaves it first), a dropdown or id box (Enter opens it) or a menu. */
+  /** Enter or Space in a popup presses its Submit (while it can be clicked). Not from a typing
+   *  box (Enter leaves it first), a dropdown or id box (they open) or a menu; Space not from
+   *  any button or check box either (it presses or ticks that one). */
   private readonly submitKey: Rule = (p) => {
-    if (p.key !== "Enter" || !p.plain || p.e.isComposing || p.box || popoverOpen()) return false;
+    const space = p.key === " ";
+    if ((p.key !== "Enter" && !space) || !p.plain || p.e.isComposing || p.box || popoverOpen()) return false;
     const modals = document.querySelectorAll<HTMLElement>(".modal-layer");
     const top = modals[modals.length - 1];
     const a = p.was;
-    const opens = a instanceof HTMLButtonElement && (a.classList.contains("choice") || a.classList.contains("id-open"));
-    if (!top || opens) return false;
+    const opens = a instanceof HTMLButtonElement && a.classList.contains("choice");
+    const own = space && (a instanceof HTMLButtonElement || a instanceof HTMLInputElement);
+    if (!top || opens || own) return false;
     p.take();
     const submit = top.querySelector<HTMLButtonElement>("[data-submit]");
     if (submit && !submit.disabled) submit.click();
@@ -279,7 +284,7 @@ class Keyboard {
   private tabInTopWindow(back: boolean) {
     const top = topLayer();
     if (!top) return;
-    const boxes = [...top.querySelectorAll<HTMLElement>("input, textarea, button.choice, button.id-open")].filter(
+    const boxes = [...top.querySelectorAll<HTMLElement>("input, textarea, button.choice")].filter(
       (b) => (b instanceof HTMLButtonElement || typingBox(b)) && !(b as HTMLInputElement).disabled && b.offsetParent !== null,
     );
     if (boxes.length === 0) return;

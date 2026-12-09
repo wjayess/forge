@@ -5,6 +5,7 @@
 
 use super::*;
 
+mod condition;
 mod creature;
 mod display;
 mod faction;
@@ -14,6 +15,7 @@ mod quest;
 mod script;
 mod text;
 
+pub use condition::Condition;
 pub use creature::{Creature, CreatureSave};
 pub use display::{Display, NewDisplay};
 pub use faction::Faction;
@@ -25,7 +27,7 @@ pub use text::Text;
 
 /// A place for every kind's answers.
 pub(super) fn all() -> Records {
-    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>().with::<Text>()
+    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>().with::<Text>().with::<Condition>()
 }
 
 /// What a gameobject's or an item's save carries besides its rows: what its editor edits in

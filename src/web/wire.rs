@@ -4,6 +4,8 @@
 //!
 //! A cell: `null`, `{"i": -3}`, `{"u": 3}`, `{"f": 1.5}`, `{"d": 1.5}`, `{"s": "text"}`; any
 //! other value (bytes that aren't text, dates) as `{"raw": …}` in the history's own form.
+//! A FLOAT (`f`) goes as the shortest number that reads back as the same one ([`plain`]): 1.02,
+//! where its 32 bits widened to the page's 64 would show 1.0199999809265137.
 //! A row: `[["column", cell], …]` (pairs, so the columns keep their order).
 //! A record: `{"parts": [{"table": "…", "rows": [row, …]}], "defaults": [["table", row], …],
 //! "limits": [["table", "column", min, max], …]}`.
@@ -12,14 +14,14 @@ use mysql::Value;
 use serde_json::{json, Value as J};
 
 use crate::changes::history::{cell_to_json, json_to_cell, Row};
-use crate::records::record::{Part, Record};
+use crate::records::record::{plain, Part, Record};
 
 pub fn cell(v: &Value) -> J {
     match v {
         Value::NULL => J::Null,
         Value::Int(i) => json!({ "i": i }),
         Value::UInt(u) => json!({ "u": u }),
-        Value::Float(f) if f.is_finite() => json!({ "f": f }),
+        Value::Float(f) if f.is_finite() => json!({ "f": plain(*f) }),
         Value::Double(d) if d.is_finite() => json!({ "d": d }),
         Value::Bytes(b) => match std::str::from_utf8(b) {
             Ok(s) => json!({ "s": s }),
@@ -124,5 +126,16 @@ mod tests {
         let text = record(&r).to_string();
         let back = to_record(&serde_json::from_str(&text).unwrap(), &r).unwrap();
         assert_eq!(back.parts, r.parts);
+    }
+
+    /// A FLOAT reads on the page as it was typed, and comes back the same 32 bits.
+    #[test]
+    fn a_float_is_sent_as_typed() {
+        assert_eq!(cell(&Value::Float(1.02)).to_string(), r#"{"f":1.02}"#);
+        assert_eq!(cell(&Value::Float(0.14)).to_string(), r#"{"f":0.14}"#);
+        for f in [1.02_f32, 1.8, 0.9, 0.14, 300.0, 20.05, 1e-6, 16_777_217.0, f32::MAX, f32::MIN_POSITIVE, -3.3] {
+            let sent: J = serde_json::from_str(&cell(&Value::Float(f)).to_string()).unwrap();
+            assert_eq!(to_cell(&sent).unwrap(), Value::Float(f), "{f}");
+        }
     }
 }

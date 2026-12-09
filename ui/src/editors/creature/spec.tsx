@@ -14,6 +14,7 @@ import { scriptsAttachment } from "../../lists/scripts";
 import { SpellListBox } from "../../lists/spells";
 import { SELLS, TEACHES, TradeBox } from "../../lists/trade";
 import { WeaponsBox } from "../../lists/weapons";
+import { ARMOR, DAMAGE, followUsual, HEALTH, MANA, Seconds, StatRow } from "./combat";
 import { DROPS, Reputation } from "./drops";
 import { Displays } from "./general";
 import { NpcFlags, Quests, Trains } from "./interactions";
@@ -36,9 +37,9 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
         help: "Each spawn gets a level picked at random in this range (the same number twice = always that level). Its health, damage, armor and mana come from its class at that level, times the multipliers under Combat.",
         draw: (c) => (
           <span className="row">
-            <NumberBox width={60} value={int(c.row, "level_min")} min={1} max={255} onChange={(v) => c.setRow((r) => setInt(r, "level_min", v))} />
+            <NumberBox value={int(c.row, "level_min")} min={1} max={255} onChange={(v) => c.setRow((r) => setInt(r, "level_min", v))} />
             to
-            <NumberBox width={60} value={int(c.row, "level_max")} min={1} max={255} onChange={(v) => c.setRow((r) => setInt(r, "level_max", v))} />
+            <NumberBox value={int(c.row, "level_max")} min={1} max={255} onChange={(v) => c.setRow((r) => setInt(r, "level_max", v))} />
           </span>
         ),
       },
@@ -140,35 +141,45 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
             title: "Combat",
             table: T,
             fields: [
-              { kind: "decimal", col: "health_multiplier", label: "Health ×", help: "Its health is its class's base health at its level times this (1 = the usual)." },
               {
                 kind: "custom",
-                label: "Damage ×",
-                help: "Its melee damage is its class's base damage at its level times this (1 = the usual). Variance spreads its hits: each hit lands between average × (1 − variance) and average × (1 + variance).",
-                draw: (c) => (
-                  <span className="row">
-                    <NumberBox decimal width={70} value={float(c.row, "damage_multiplier")} onChange={(v) => c.setRow((r) => setFloat(r, "damage_multiplier", v))} />
-                    variance
-                    <NumberBox decimal width={70} value={float(c.row, "damage_variance")} onChange={(v) => c.setRow((r) => setFloat(r, "damage_variance", v))} />
-                  </span>
-                ),
+                label: "Health multiplier",
+                help: "What its class has at its level, times this, is the health it has in game (the number after it). Usual is Blizzard's for its rank and level: 1 for normal and rare creatures up to level 20, rising to 1.35 at 60; 3 for elites; 300 for racial leaders. The other lines are the values Blizzard most often gave by hand. Custom shows a box for a multiplier of its own; bosses were each set by hand, so they have only Custom. A value on Usual follows when its level, rank or Racial leader changes.",
+                draw: (c) => <StatRow c={c} st={st} stat={HEALTH} />,
               },
-              { kind: "decimal", col: "armor_multiplier", label: "Armor ×", help: "Its armor is its class's base armor at its level times this (1 = the usual). Armor lowers the physical damage it takes." },
-              { kind: "decimal", col: "mana_multiplier", label: "Mana ×", help: "Its mana is its class's base mana at its level times this. Only Paladins and Mages have mana." },
+              {
+                kind: "custom",
+                label: "Damage multiplier",
+                help: "Its class's average melee hit at its level, times this, is its own average hit (after it). A hit lands between average × (1 − variance) and average × (1 + variance) (Other › Damage variance), and per second is by its attack speed. An off-hand hit does half; a ranged shot is worked out the same way from the class's ranged damage. Suggest sets Blizzard's usual for its rank and level: 1 for normal and rare creatures; for elites 1.7 up to level 37, rising to 5 at 60; 15 for racial leaders; bosses were each set by hand. A value on the usual follows when its level, rank or Racial leader changes.",
+                draw: (c) => <StatRow c={c} st={st} stat={DAMAGE} />,
+              },
+              {
+                kind: "custom",
+                label: "Armor multiplier",
+                help: "What its class has at its level, times this, is the armor it has in game (the number after it). Armor lowers the physical damage it takes.",
+                draw: (c) => <StatRow c={c} st={st} stat={ARMOR} />,
+              },
+              {
+                kind: "custom",
+                label: "Mana multiplier",
+                help: "What its class has at its level, times this, is the mana it has in game (the number after it). Only Paladins and Mages have mana.",
+                draw: (c) => <StatRow c={c} st={st} stat={MANA} />,
+              },
               { kind: "choice", col: "damage_school", label: "Damage school", help: "The kind of damage its melee hits do: physical (lowered by armor) or a magic school (lowered by that resistance).", options: options(SCHOOLS) },
               {
                 kind: "custom",
                 label: "Attack speed",
-                help: "Milliseconds between its melee swings, and between its ranged shots (2000 = 2 s). Its damage per hit doesn't change with it.",
+                help: "Seconds between its melee swings, and between its ranged shots. Its damage per hit doesn't change with it.",
                 draw: (c) => (
                   <span className="row">
-                    <NumberBox width={80} value={int(c.row, "base_attack_time")} min={0} max={4294967295} onChange={(v) => c.setRow((r) => setInt(r, "base_attack_time", v))} />
-                    ms, ranged
-                    <NumberBox width={80} value={int(c.row, "ranged_attack_time")} min={0} max={4294967295} onChange={(v) => c.setRow((r) => setInt(r, "ranged_attack_time", v))} />
-                    ms
+                    <Seconds c={c} col="base_attack_time" />
+                    s, ranged
+                    <Seconds c={c} col="ranged_attack_time" />
+                    s
                   </span>
                 ),
               },
+              { kind: "decimal", col: "damage_variance", rare: true, label: "Damage variance", help: "How far its hits spread: each lands between average × (1 − this) and average × (1 + this). Nearly every creature has 0.14." },
               {
                 kind: "decimal",
                 col: "xp_multiplier",
@@ -193,7 +204,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                     {(["holy", "fire", "nature", "frost", "shadow", "arcane"] as const).map((s) => (
                       <span className="row nowrap" key={s}>
                         {s}
-                        <NumberBox width={55} value={int(c.row, `${s}_res`)} min={-32768} max={32767} onChange={(v) => c.setRow((r) => setInt(r, `${s}_res`, v))} />
+                        <NumberBox value={int(c.row, `${s}_res`)} min={-32768} max={32767} onChange={(v) => c.setRow((r) => setInt(r, `${s}_res`, v))} />
                       </span>
                     ))}
                   </span>
@@ -213,7 +224,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                 help: "Effects that never work on it: stuns, fear, roots, slows, silences, polymorph and so on. Bosses are usually immune to most.",
                 draw: (c) => <Tags value={int(c.row, "mechanic_immune_mask")} bits={MECHANIC_BITS} onChange={(v) => c.setRow((r) => setInt(r, "mechanic_immune_mask", v))} />,
               },
-              { kind: "int", col: "pet_spell_list_id", rare: true, label: "Pet spell list", help: "When it's a player's pet (tamed, summoned or charmed): the spells on its pet bar (a CreatureSpellData.dbc id). 0 = none." },
+              { kind: "id", col: "pet_spell_list_id", lookup: st.dbc.petSpells, rare: true, label: "Pet spell list", help: "When it's a player's pet (tamed, summoned or charmed): the spells on its pet bar (a CreatureSpellData.dbc id), named by them. 0 = none." },
               { kind: "id", col: "spawn_spell_id", rare: true, label: "Casts on spawn", help: "A spell it casts on itself as it spawns (a visual, a shield, a stealth). 0 = none.", lookup: st.dbc.spells },
               { kind: "id", col: "totem_spell_id", rare: true, label: "Totem spell", help: "For a totem: the spell the totem casts when placed. 0 = none.", lookup: st.dbc.spells },
               { kind: "text", col: "auras", rare: true, label: "Auras", help: "Spells it always has on it (an aura of light, a permanent buff), as spell ids separated by spaces. Empty = none." },
@@ -323,9 +334,9 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                 draw: (c) => (
                   <span className="row">
                     walk
-                    <NumberBox decimal width={70} value={float(c.row, "speed_walk")} onChange={(v) => c.setRow((r) => setFloat(r, "speed_walk", v))} />
+                    <NumberBox decimal value={float(c.row, "speed_walk")} onChange={(v) => c.setRow((r) => setFloat(r, "speed_walk", v))} />
                     run
-                    <NumberBox decimal width={70} value={float(c.row, "speed_run")} onChange={(v) => c.setRow((r) => setFloat(r, "speed_run", v))} />
+                    <NumberBox decimal value={float(c.row, "speed_run")} onChange={(v) => c.setRow((r) => setFloat(r, "speed_run", v))} />
                   </span>
                 ),
               },
@@ -396,14 +407,16 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
       if ([1, 2, 3, 4].some((k) => int(r, `display_id${k}`) === 0 && int(r, `display_probability${k}`) !== 0)) return "Pick the display in the empty row under Displays";
       return null;
     },
-    onChange: (before, after) => follow(before, after),
+    onChange: (before, after) => follow(before, after, st),
     // When a box is left: the top level never under the bottom one, nor the most money under
-    // the least (the box edited wins).
+    // the least (the box edited wins); a bottom level moved so takes its usual multipliers
+    // along.
     settle: (before, after) => {
       const was = rows(before, T);
       rowsMut(after, T).forEach((r, i) => {
         followPair(was[i], r, "level_min", "level_max");
         followPair(was[i], r, "gold_min", "gold_max");
+        followUsual(st.stats, was[i], r);
       });
     },
     label: (c) => `Edit creature ${text(row(c) ?? {}, "name")} (${c.loaded.id})`,
@@ -412,12 +425,14 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
 }
 
 /** Rules that follow an edit, on the template rows it changed: the display chances' total (the
- *  server picks by chance / total) follows the chances. */
-function follow(before: RecordData, after: RecordData) {
+ *  server picks by chance / total) follows the chances, and multipliers on Blizzard's usual
+ *  follow the level, rank and Racial leader. */
+function follow(before: RecordData, after: RecordData, st: State) {
   const was = rows(before, T);
   rowsMut(after, T).forEach((r, i) => {
     const b = was[i];
     if (b && JSON.stringify(b) === JSON.stringify(r)) return;
+    followUsual(st.stats, b, r);
     const total = [1, 2, 3, 4].filter((k) => int(r, `display_id${k}`) !== 0).reduce((s, k) => s + int(r, `display_probability${k}`), 0);
     if (int(r, "display_total_probability") !== total) setInt(r, "display_total_probability", total);
   });

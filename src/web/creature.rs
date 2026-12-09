@@ -1,6 +1,9 @@
 //! The creature editor's back end for the page: a [`Kind`] (everything else about a web
 //! editor is [`super::editor`]'s), and its displays' names.
 //!
+//! The call `creature.stats` → what its Combat rows work its stats out from
+//! ([`crate::records::creatures::stats`]).
+//!
 //! The catalog is every creature's effective row (the list and its hovers). A creature's
 //! drops, weapons and gossip menu are read and edited beside the record ([`super::lists`]) and
 //! saved with it as one entry.
@@ -24,6 +27,8 @@ use super::editor::{stamp, Kind, Shared};
 use super::{lists::to_saves, WebMsgs, WebOut};
 
 impl Kind for Creature {
+    const ALSO: &'static [&'static str] = &["stats"];
+
     /// The row the server uses and the quests it starts and ends.
     fn extra(rec: &CreatureRecord) -> Value {
         json!({
@@ -70,7 +75,8 @@ impl Kind for Creature {
     }
 
     /// The wizard's values: name, subname, levels, faction, display, weapons, rank, type,
-    /// class, NPC flags (the id is picked again by the worker).
+    /// class, NPC flags, and the usual health and damage multipliers for that rank and level
+    /// (the id is picked again by the worker).
     fn to_new(args: &Value, _open: Option<&CreatureRecord>) -> Result<NewCreature, String> {
         let name = args["name"].as_str().unwrap_or("").trim().to_string();
         if name.is_empty() {
@@ -98,6 +104,8 @@ impl Kind for Creature {
             kind: args["type"].as_i64().unwrap_or(7),
             class,
             npc_flags: args["npc_flags"].as_i64().unwrap_or(0),
+            health_multiplier: multiplier(&args["health_multiplier"]),
+            damage_multiplier: multiplier(&args["damage_multiplier"]),
         })
     }
 
@@ -110,6 +118,18 @@ impl Kind for Creature {
             let own = tables.creatures.display_scale(id).unwrap_or(1.0);
             (m, own)
         }))
+    }
+}
+
+/// A multiplier the wizard sent: 1 when it sent none, or one no creature could have.
+fn multiplier(v: &Value) -> f64 {
+    v.as_f64().filter(|x| x.is_finite() && *x >= 0.0).unwrap_or(1.0)
+}
+
+/// `creature.stats`: answered by the worker, which reads the classes' base stats.
+pub fn stats(mut db: ResMut<Db>, msgs: Res<WebMsgs>) {
+    for c in msgs.calls("creature.stats") {
+        db.answer(c.id, |s| s.creature_stats().map_err(|e| format!("Reading the classes' base stats: {e}")));
     }
 }
 

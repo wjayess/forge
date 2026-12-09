@@ -405,7 +405,9 @@ fn ai_events_load_and_a_new_one_saves() {
     assert_eq!(l.record.rows(AI_EVENTS.table).len(), 2);
     assert_eq!(l.users, vec![User::Creature(448, "Hogger".into())]);
     let ai = l.ai.as_ref().unwrap();
-    assert!(ai.conditions.get(&5).is_some_and(|t| t.contains("123")));
+    // The condition knows the event names it (the page words it: data/conditions.ts).
+    let users = crate::records::conditions::NamedBy::read(&mut c, &world, 10).unwrap().of(5);
+    assert!(users.iter().any(|u| u.kind == "creature" && u.id == 448 && u.text == "AI event: Hogger (448)"));
     assert_eq!(&ai.free_ids[..2], &[44804, 44805]);
     assert_eq!(index(&mut c, &world, 10, &AI_EVENTS).unwrap().iter().find(|x| x.id == 448).map_or(0, |x| x.rows), 2);
     let idx = index(&mut c, &world, 10, &AI_EVENTS).unwrap();

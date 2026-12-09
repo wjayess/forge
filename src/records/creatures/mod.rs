@@ -9,8 +9,14 @@
 //! their ids.
 //!
 //! The quests it starts and ends are read alongside, read only: the quest editor owns those rows.
+//!
+//! `delete.rs` plans and makes a creature's deletion; `stats.rs` is what its Combat rows work
+//! its health, damage, armor and mana out from, with Blizzard's usual multipliers
+//! (`stat_data.rs`, generated).
 
 pub mod delete;
+mod stat_data;
+pub mod stats;
 
 use mysql::prelude::Queryable;
 use mysql::{Conn, Value};
@@ -222,6 +228,10 @@ pub struct NewCreature {
     /// `unit_class`: 1, 2, 4 or 8 (mangosd won't start with another).
     pub class: i64,
     pub npc_flags: i64,
+    /// Its health and damage multipliers: the usual for its rank and level, which the page
+    /// works out ([`stats`]).
+    pub health_multiplier: f64,
+    pub damage_multiplier: f64,
 }
 
 /// The history items that add `nc` to `world`: one `creature_template` row (patch 0, the
@@ -264,6 +274,8 @@ fn new_row(conn: &mut Conn, world: &str, nc: &NewCreature) -> Result<Row, Histor
     int("type", nc.kind);
     int("unit_class", nc.class);
     int("npc_flags", nc.npc_flags);
+    record::set_float(&mut row, "health_multiplier", nc.health_multiplier);
+    record::set_float(&mut row, "damage_multiplier", nc.damage_multiplier);
     record::set_text(&mut row, "name", nc.name.trim());
     record::set_text(&mut row, "subname", nc.subname.trim());
     Ok(row)

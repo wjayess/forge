@@ -11,14 +11,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../../bridge";
 import { fromWire, int, RecordData, rows, same, toWire, WireRecord } from "../../data/record";
-import { useCreatureDisplayNames, useCreatureNames, useDbcNames, useFactionNames, useItemNames, useQuestNames } from "../../data/names";
+import { useCreatureDisplayNames, useCreatureNames, useDbcNames, useFactionNames, useItemNames, useQuestNames, useWorldNames } from "../../data/names";
 import { TARGETS } from "../../data/targets";
 import { AppState, useTopic } from "../../bridge";
+import { useConditions } from "../../data/conditions";
 import type { Attachment, Ctx } from "../../editor/spec";
 import { Lookup } from "../../kit/boxes";
 import type { Target as Opens } from "../../kit/opener";
 import { notify } from "../../kit/toasts";
-import { type Me, useIndex } from "../attached";
+import { type Me, useListLookup } from "../attached";
 
 /** The Say command: its text values are broadcast texts, picked as its Lines. */
 export const SAY = 0;
@@ -130,9 +131,9 @@ function useGenericScripts(history: number): [number, string][] {
 
 /** A generic script id's ✏ opens it in the Scripts window (its key: the table's place in
  *  forge's list of tables, then the id) and ✚ New makes one there. */
-function genericTarget(cmds: Commands | null): Opens | undefined {
+function genericTarget(cmds: Commands | null): Opens {
   const at = cmds?.tables.findIndex((t) => t.table === GENERIC) ?? -1;
-  if (at < 0) return undefined;
+  if (at < 0) return { thing: "script" };
   return { window: "scripts", thing: "script", props: (id) => ({ id: (at + 1) * 100_000_000 + id }) };
 }
 
@@ -148,8 +149,11 @@ export function useScriptNames(): ScriptNames {
   const history = useTopic<AppState>("app")?.history ?? 0;
   const cmds = useCommands();
   const generic = useGenericScripts(history);
-  const spellLists = useIndex("spells", history, true);
+  const spellLists = useListLookup("spells", TARGETS.spellList, (l) => `${l.rows} spells`);
   const texts = useTexts(history);
+  const conds = useConditions();
+  const world = useWorldNames();
+  const menus = useListLookup("gossip", TARGETS.gossipMenu, (m) => `Menu ${m.id}`);
   return useMemo(
     () => ({
       spell: dbc.spells,
@@ -158,14 +162,20 @@ export function useScriptNames(): ScriptNames {
       item: items,
       faction: factions.lookup,
       display: displays.lookup,
-      emote: new Lookup(dbc.emotes),
+      emote: dbc.emotes,
       object: new Lookup(objects ?? [], TARGETS.gameobject),
       script: new Lookup(generic, genericTarget(cmds)),
-      // Spell lists are edited inside their creature: no window to open.
-      spell_list: new Lookup((spellLists ?? []).map((l) => [l.id, l.first || `${l.rows} spells`])),
+      area: dbc.zones,
+      map: dbc.maps,
+      sound: dbc.sounds,
+      taxi_path: dbc.taxiPaths,
+      game_event: world.events,
+      gossip_menu: menus,
+      spell_list: spellLists,
       text: texts?.lookup ?? new Lookup([], TARGETS.text),
+      condition: conds?.lookup ?? new Lookup([], TARGETS.condition),
     }),
-    [dbc, creatures, quests, items, factions, displays, objects, generic, cmds, spellLists, texts],
+    [dbc, creatures, quests, items, factions, displays, objects, generic, cmds, spellLists, texts, conds, world, menus],
   );
 }
 

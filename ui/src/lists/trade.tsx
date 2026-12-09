@@ -107,13 +107,13 @@ export function trades(h: Host, t: Trade, row: Row): boolean {
 // ── The rows ────────────────────────────────────────────────────────────────────────────
 
 const VENDOR_COLUMNS: Col[] = [
-  { heading: "Item", help: "The item sold (✏ opens it in the item editor). \"condition N\" under it: only while that condition holds.", fill: true },
+  { heading: "Item", help: "The item sold (✏ opens it in the item editor). \"only if\" under it: sold only while that condition holds (✏ opens it in the Conditions editor).", fill: true },
   { heading: "Stock", help: "How many it has; 0 = unlimited." },
   { heading: "Restock", help: "Seconds until a sold-out limited item comes back." },
   { heading: "Order", help: "Move it up or down the vendor's window." },
 ];
 const TRAINER_COLUMNS: Col[] = [
-  { heading: "Spell", help: "The spell taught. \"builds a–b\" under it: taught only on those client builds; \"condition N\": only while that condition holds.", fill: true },
+  { heading: "Spell", help: "The spell taught. \"builds a–b\" under it: taught only on those client builds; \"only if\": taught only while that condition holds (✏ opens it in the Conditions editor).", fill: true },
   { heading: "Cost", help: "What the player pays to learn it." },
   { heading: "Level", help: "The level needed to learn it." },
   { heading: "Needs skill", help: "A profession or other skill, and how high, needed to learn it. 0 = none." },
@@ -147,15 +147,15 @@ function TradeRows(p: {
           <span className="row nowrap">
             <IdBox value={item} lookup={h.items} onChange={(v) => set(i)((x) => setInt(x, "item", v))} />
           </span>
-          <Extras r={r} set={set(i)} />
+          <Extras r={r} set={set(i)} from={{ table: p.table, name: h.name }} />
         </span>,
         <span className="row nowrap" key="stock">
-          <NumberBox width={55} value={stock} min={0} max={255} onChange={(v) => set(i)((x) => setInt(x, "maxcount", v))} />
+          <NumberBox value={stock} min={0} max={255} onChange={(v) => set(i)((x) => setInt(x, "maxcount", v))} />
           {stock === 0 && <span className="weak">unlimited</span>}
         </span>,
         stock > 0 ? (
           <span className="row nowrap" key="restock">
-            <NumberBox width={70} value={int(r, "incrtime")} min={0} max={4294967295} onChange={(v) => set(i)((x) => setInt(x, "incrtime", v))} />s
+            <NumberBox value={int(r, "incrtime")} min={0} max={4294967295} onChange={(v) => set(i)((x) => setInt(x, "incrtime", v))} />s
           </span>
         ) : (
           <span className="weak" key="restock">—</span>
@@ -174,16 +174,16 @@ function TradeRows(p: {
     return [
       <span className="lb-sub" key="spell">
         <IdBox value={int(r, "spell")} lookup={p.names.spells} onChange={(v) => set(i)((x) => setInt(x, "spell", v))} />
-        <Extras r={r} set={set(i)} builds />
+        <Extras r={r} set={set(i)} builds from={{ table: p.table, name: h.name }} />
       </span>,
       <MoneyBox key="cost" value={int(r, "spellcost")} max={4294967295} onChange={(v) => set(i)((x) => setInt(x, "spellcost", v))} />,
-      <NumberBox key="level" width={55} value={int(r, "reqlevel")} min={0} max={255} onChange={(v) => set(i)((x) => setInt(x, "reqlevel", v))} />,
+      <NumberBox key="level" value={int(r, "reqlevel")} min={0} max={255} onChange={(v) => set(i)((x) => setInt(x, "reqlevel", v))} />,
       <span className="row nowrap" key="skill">
         <IdBox value={skill} lookup={p.names.skills} onChange={(v) => set(i)((x) => setInt(x, "reqskill", v))} />
         {skill !== 0 && (
           <>
             at
-            <NumberBox width={60} value={int(r, "reqskillvalue")} min={0} max={65535} onChange={(v) => set(i)((x) => setInt(x, "reqskillvalue", v))} />
+            <NumberBox value={int(r, "reqskillvalue")} min={0} max={65535} onChange={(v) => set(i)((x) => setInt(x, "reqskillvalue", v))} />
           </>
         )}
       </span>,

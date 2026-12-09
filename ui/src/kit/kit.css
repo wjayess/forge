@@ -19,8 +19,15 @@
   --menu-h: 28px;         /* the bar along the top stays clickable above windows */
   --status-h: 22px;       /* the line along the bottom */
   --label-w: 150px;
-  --value-w: 300px;
+  /* One width per kind of box, everywhere: each starts at its least and grows with what's in
+     it (the kit sets --len, its length in characters) up to its most. */
+  --num-least: 64px;
+  --num-most: 160px;
+  --text-least: 300px;
+  --choice-least: 120px;
+  --value-w: 300px;       /* the most a text box or dropdown grows (a text box: the row's width) */
   --list-w: 300px;
+  --lb-most: 360px;       /* the tallest a list box's rows grow before they scroll */
   font: 13px/1.35 -apple-system, "Segoe UI", system-ui, sans-serif;
   color: var(--text);
   color-scheme: dark;
@@ -74,8 +81,8 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 }
 .box:focus { border-color: var(--focus); }
 .box.bad { border-color: var(--red); }
-.box.num { width: 84px; flex: none; }
-.box.text { width: var(--value-w); max-width: 100%; }
+.box.num { width: clamp(var(--num-least), calc(var(--len, 0) * 1ch + 14px), var(--num-most)); flex: none; }
+.box.text { width: max(var(--text-least), calc(var(--len, 0) * 1ch + 14px)); max-width: 100%; }
 .box.area { display: block; width: 100%; resize: none; line-height: 1.35; }
 /* The one search box (SearchBox): 🔍 │ what's typed. */
 .searchbox {
@@ -93,16 +100,22 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .choice {
   border: 1px solid transparent;
   display: inline-flex; align-items: center; gap: 6px; justify-content: space-between;
-  min-width: 120px; max-width: var(--value-w); text-align: left;
+  min-width: var(--choice-least); max-width: var(--value-w); text-align: left;
+  /* Narrower than its name, it shrinks and cuts the name with "…" (buttons are flex: none). */
+  flex: 0 1 auto;
 }
 .choice.amber .cut { color: var(--amber); }
-.idbox { flex: 1; }
-/* An id box is a button that opens its search; it looks like the number box it replaces. */
-.box.id-open { display: inline-flex; align-items: center; gap: 4px; text-align: left; padding: 1px 4px 1px 5px; font: inherit; color: var(--strong); cursor: pointer; }
-.box.id-open .id-value { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-.box.id-open .id-glass { flex: none; font-size: 0.8em; opacity: 0.55; }
-.box.id-open:hover .id-glass { opacity: 1; }
-.box.id-open:hover:not(:disabled):not(.open):not(:focus) { background: var(--bg-deep); border-color: var(--weak); }
+/* An id box (IdBox): a dropdown with its name, then 📋 and ✏ (44px), as wide as a dropdown's
+   least or its name. Where the room is set from outside (a field's value, a list box's fill
+   column) and is narrower, it takes that width and cuts the name; what follows it in the row
+   wraps under it. */
+.idbox { flex: none; max-width: 100%; }
+.idbox .choice { flex: 1 1 auto; }
+.value .idbox, .lb-fill .idbox { min-width: min(calc(var(--choice-least) + 44px), 100%); }
+.value .idbox .choice, .lb-fill .idbox .choice { min-width: 0; }
+.row:has(> .idbox) { flex-wrap: wrap; }
+.choice.bad { border-color: var(--red); }
+.mark { display: inline-flex; }
 
 /* ── Popovers and menus ── */
 .popover {
@@ -112,12 +125,16 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .help-pop { padding: 6px 8px; font-size: 12px; white-space: pre-wrap; color: var(--text); }
 .menu { display: flex; flex-direction: column; gap: 4px; min-width: 180px; max-width: 420px; }
 .menu-list { max-height: 320px; }
+.menu-item.pinned { border-bottom: 1px solid var(--line); border-radius: 3px 3px 0 0; padding-bottom: 3px; }
 .menu-item { padding: 1px 6px; border-radius: 3px; color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu-item:hover { background: var(--widget); }
 .menu-item.on { background: var(--select); }
 .menu-note { padding: 2px 6px; }
+/* A dropdown's group heading (Option.group): not a line to pick. */
+.menu-group { padding: 4px 6px 1px; color: var(--weak); font-size: 11px; }
+.menu-group:not(:first-child) { margin-top: 3px; border-top: 1px solid var(--line); }
 .help-mark {
-  background: transparent; color: var(--weak); font-size: 10px; padding: 0 4px; margin-left: 3px;
+  background: transparent; color: var(--weak); font-size: 10px; font-weight: normal; padding: 0 4px; margin-left: 3px;
   border: 1px solid var(--line); border-radius: 50%; line-height: 13px; height: 15px;
 }
 .help-mark:hover:not(:disabled) { color: var(--strong); background: transparent; border-color: var(--weak); }
@@ -180,8 +197,8 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .rec:hover { background: var(--widget); }
 .rec.on { background: var(--select); }
 /* The id column: as wide as the list's longest id (`--rec-id`, set by RecordList), digits one
-   width, so every name starts at the same place. */
-.rec-id { color: var(--weak); flex: none; width: var(--rec-id, auto); font-variant-numeric: tabular-nums; }
+   width and right-aligned, so every name starts at the same place. */
+.rec-id { color: var(--weak); flex: none; width: var(--rec-id, auto); text-align: right; font-variant-numeric: tabular-nums; }
 /* A row of the same look outside the virtual list (Add spawn's Recent). */
 .rec.recent { position: static; }
 .rec.on .rec-id { color: var(--text); }
@@ -227,8 +244,23 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .lb-head { padding: 3px 6px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
 .lb-head > .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 /* No gaps between columns (padding instead), so a click anywhere on a row lands on it. */
-.lb-grid { display: grid; padding: 2px 0; min-width: 0; overflow: hidden; }
+.lb-grid { display: grid; padding: 2px 0; min-width: 0; overflow-x: hidden; overflow-y: auto; max-height: var(--lb-most); }
 .lb-th { color: var(--strong); font-weight: 600; padding: 2px 0 2px 10px; display: flex; }
+/* Rows past --lb-most scroll inside the box: the headings stay on top, the wheel over the rows
+   scrolls them and then the window behind, and the bar's thumb is light enough to see. */
+.lb-grid.lb-scrolls { padding-top: 0; }
+.lb-scrolls > .lb-th, .lb-scrolls > span:first-child { position: sticky; top: 0; z-index: 1; background: var(--bg-deep); }
+.lb-grid::-webkit-scrollbar { width: 10px; }
+.lb-grid::-webkit-scrollbar-track { background: transparent; }
+.lb-grid::-webkit-scrollbar-thumb { background: #6a6a6a; border-radius: 5px; }
+/* Rows out of sight above or below: the rows fade into the box at that edge (under the
+   headings at the top), clear of the scroll bar's lane, never taking a click; the footer
+   says how many. */
+.lb-rows { position: relative; min-width: 0; }
+.lb-fade { position: absolute; left: 0; right: 10px; height: 24px; pointer-events: none; z-index: 2; }
+.lb-fade.top { background: linear-gradient(var(--bg-deep), transparent); }
+.lb-fade.bottom { bottom: 0; background: linear-gradient(transparent, var(--bg-deep)); }
+.lb-more { margin-right: auto; align-self: center; }
 .lb-tr { display: contents; }
 .lb-tr > * { padding: 2px 0; }
 .lb-tr > :first-child { padding-left: 6px; }
@@ -241,7 +273,7 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 /* A side panel beside the rows (the script box's inspector); under them when narrow. */
 .lb-split { container-type: inline-size; }
 .lb-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr); }
-.lb-in > .lb-grid { align-content: start; }
+.lb-in .lb-grid { align-content: start; }
 .lb-aside { border-left: 1px solid var(--line); padding: 6px 10px; min-width: 0; --label-w: 110px; }
 @container (max-width: 640px) {
   .lb-in { grid-template-columns: minmax(0, 1fr); }
@@ -250,6 +282,11 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .lb-n { background: transparent; color: var(--weak); text-align: right; border-radius: 0; min-width: 2.2em; }
 .lb-n:hover:not(:disabled) { background: transparent; color: var(--strong); }
 .lb-tr > .lb-td { overflow: hidden; min-width: 0; display: flex; align-items: center; padding-left: 10px; }
+/* Boxes in a row take less room than on a line of their own, so the fill column keeps its
+   share: a number box starts narrower, and a dropdown or id box in a column sized by its
+   content is cut with "…" past 200 px (its hover has the whole name). */
+.lb-td .box.num { --num-least: 44px; }
+.lb-td:not(.lb-fill) .choice { max-width: 200px; }
 .lb-empty, .lb-note { padding: 4px 8px; }
 .lb-foot { display: flex; justify-content: flex-end; gap: 2px; padding: 3px 6px; border-top: 1px solid var(--line); }
 
@@ -278,7 +315,7 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .gossip-body { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .greeting { border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .variant { border-top: 1px solid var(--line); padding-top: 4px; display: flex; flex-direction: column; gap: 4px; }
-.lb-sub { display: flex; flex-direction: column; gap: 2px; }
+.lb-sub { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* Named values inside a list box's cell: the names in one column, the boxes lined up after. */
 .lb-pairs { display: grid; grid-template-columns: max-content auto; gap: 2px 6px; align-items: center; justify-content: start; }
 .col { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
@@ -386,7 +423,7 @@ button.start-continue { font-size: 15px; padding: 6px 30px; }
 .menu-item.hot { background: var(--widget); }
 .changes-row.hot { background: var(--widget); }
 /* A dropdown or id box reached with Tab. */
-button.choice:focus, button.id-open:focus, .choice.open, .id-open.open { border-color: var(--focus); outline: none; }
+button.choice:focus, .choice.open { border-color: var(--focus); outline: none; }
 
 /* An editor loading or saving: a see-through layer that takes the clicks (Hold); past 0.5 s
    the dimmed Cover with "Loading…" too. */

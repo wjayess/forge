@@ -27,7 +27,7 @@ function creature(entry: number, name: string, subname: string, set: Record<stri
   return r;
 }
 const creatures = new Map<number, WRow>([
-  [448, creature(448, "Hogger", "", { level_min: 11, level_max: 11, faction: 14, rank: 1, type: 7, unit_class: 1, display_id1: 384, display_probability1: 100, display_id2: 3346, display_probability2: 50, display_total_probability: 150, equipment_id: 448, loot_id: 448, spell_list_id: 4480, skinning_loot_id: 0, gold_min: 120, gold_max: 400, base_attack_time: 2000, ranged_attack_time: 2000, inhabit_type: 3, speed_walk: 1, speed_run: 1.14286 })],
+  [448, creature(448, "Hogger", "", { level_min: 11, level_max: 11, faction: 14, rank: 1, type: 7, unit_class: 1, health_multiplier: 3, damage_multiplier: 1.7, damage_variance: 0.14, display_id1: 384, display_probability1: 100, display_id2: 3346, display_probability2: 50, display_total_probability: 150, equipment_id: 448, loot_id: 448, spell_list_id: 4480, skinning_loot_id: 0, gold_min: 120, gold_max: 400, base_attack_time: 2000, ranged_attack_time: 2000, inhabit_type: 3, speed_walk: 1, speed_run: 1.14286 })],
   [1286, creature(1286, "Edna Mullby", "Trade Supplies", { level_min: 30, level_max: 30, faction: 12, type: 7, unit_class: 1, display_id1: 3346, display_probability1: 100, display_total_probability: 100, npc_flags: 1 | 4 | 16, trainer_type: 2, gossip_menu_id: 1290, civilian: 1, base_attack_time: 2000, ranged_attack_time: 2000, inhabit_type: 3 })],
 ]);
 const rep: WRow = [["creature_id", { u: 448 }], ["RewOnKillRepFaction1", { i: 72 }], ["RewOnKillRepFaction2", { i: 0 }], ["MaxStanding1", { u: 4 }], ["MaxStanding2", { u: 0 }], ["IsTeamAward1", { u: 0 }], ["IsTeamAward2", { u: 0 }], ["RewOnKillRepValue1", { i: 25 }], ["RewOnKillRepValue2", { i: 0 }], ["patch", { u: 0 }]];
@@ -38,6 +38,22 @@ const num = (r: WRow, c: string) => {
   const v = r.find(([k]) => k === c)?.[1] as any;
   return v ? (v.i ?? v.u ?? v.f ?? 0) : 0;
 };
+
+/** creature.stats: each class's base by a rough curve (the real one is the server's table)
+ *  and the usual multipliers by level. */
+function stats() {
+  const levels = Array.from({ length: 63 }, (_, i) => i + 1);
+  const base = [1, 2, 4, 8].flatMap((cls) => levels.map((l) => [cls, l, Math.round(40 + l * l * 0.83), cls === 2 || cls === 8 ? 60 + l * 40 : 0, l * 58, 1.5 + l * 2, 1 + l * 1.8]));
+  const per = (f: (level: number) => number) => levels.map(f);
+  return {
+    base,
+    usual: {
+      normal: { health: per((l) => (l <= 20 ? 1 : l <= 25 ? 1.02 : Math.min(1.35, 1.05 + Math.floor((l - 26) / 5) * 0.05))), damage: per(() => 1) },
+      elite: { health: per(() => 3), damage: per((l) => (l < 38 ? 1.7 : Math.min(5, Math.round((1.7 + (l - 37) * 0.1) * 100) / 100))) },
+      leader: [300, 15],
+    },
+  };
+}
 
 export const creatureCatalog = () => ({
   creatures: [...creatures].map(([e, r]) => [e, str(r, "name"), str(r, "subname"), num(r, "level_min"), num(r, "level_max"), num(r, "rank"), num(r, "type")]),
@@ -65,7 +81,7 @@ function load(id: number) {
   };
 }
 
-const lootRow = (entry: number, item: number, chance: number): WRow => [["entry", { u: entry }], ["item", { u: item }], ["ChanceOrQuestChance", { f: chance }], ["groupid", { u: 0 }], ["mincountOrRef", { i: 1 }], ["maxcount", { u: 1 }], ["condition_id", { u: 0 }], ["patch_min", { u: 0 }], ["patch_max", { u: 10 }]];
+const lootRow = (entry: number, item: number, chance: number, cond = 0): WRow => [["entry", { u: entry }], ["item", { u: item }], ["ChanceOrQuestChance", { f: chance }], ["groupid", { u: 0 }], ["mincountOrRef", { i: 1 }], ["maxcount", { u: 1 }], ["condition_id", { u: cond }], ["patch_min", { u: 0 }], ["patch_max", { u: 10 }]];
 const LOOT_TABLE: Record<string, string> = { loot: "creature_loot_template", pickpocket: "pickpocketing_loot_template", skinning: "skinning_loot_template" };
 const equip = (entry: number, a: number, b: number, c: number): WRow => [["entry", { u: entry }], ["probability", { u: 100 }], ["item1", { u: a }], ["item2", { u: b }], ["item3", { u: c }]];
 const vendorRow = (entry: number, item: number, slot: number, stock = 0, restock = 0): WRow => [["entry", { u: entry }], ["item", { u: item }], ["maxcount", { u: stock }], ["incrtime", { u: restock }], ["slot", { u: slot }], ["condition_id", { u: 0 }], ["patch_min", { u: 0 }], ["patch_max", { u: 10 }]];
@@ -77,8 +93,8 @@ const spellsRow = (entry: number, name: string, spells: number[][]): WRow => [
   ["name", { s: name }],
   ...[1, 2, 3, 4, 5, 6, 7, 8].flatMap((k) => SLOT.map((c, i): [string, Cell] => [`${c}_${k}`, { u: spells[k - 1]?.[i] ?? 0 }])),
 ];
-const aiRow = (id: number, creature: number, type: number, params: number[], flags: number, script: number, comment: string): WRow => [
-  ["id", { u: id }], ["creature_id", { u: creature }], ["condition_id", { u: 0 }], ["event_type", { u: type }], ["event_inverse_phase_mask", { u: 0 }], ["event_chance", { u: 100 }], ["event_flags", { u: flags }],
+const aiRow = (id: number, creature: number, type: number, params: number[], flags: number, script: number, comment: string, cond = 0): WRow => [
+  ["id", { u: id }], ["creature_id", { u: creature }], ["condition_id", { u: cond }], ["event_type", { u: type }], ["event_inverse_phase_mask", { u: 0 }], ["event_chance", { u: 100 }], ["event_flags", { u: flags }],
   ...[1, 2, 3, 4].map((k): [string, Cell] => [`event_param${k}`, { i: params[k - 1] ?? 0 }]),
   ["action1_script", { u: script }], ["action2_script", { u: 0 }], ["action3_script", { u: 0 }], ["comment", { s: comment }],
 ];
@@ -89,7 +105,7 @@ const OTHER: Record<string, { table: string; blank: WRow; rows(id: number): WRow
   trainer: { table: "npc_trainer", blank: trainerRow(0, 0, 0, 0), rows: (id) => (id === 1286 ? [trainerRow(1286, 2018, 100, 5), trainerRow(1286, 3100, 500, 10, 164, 50)] : []) },
   trainer_template: { table: "npc_trainer_template", blank: trainerRow(0, 0, 0, 0), rows: (id) => (id === 80 ? [trainerRow(80, 2018, 100, 5)] : []), users: (id) => (id === 80 ? [morgaine] : []) },
   spells: { table: "creature_spells", blank: spellsRow(0, "", []), rows: (id) => (id === 4480 ? [spellsRow(4480, "Hogger", [[6016, 100, 1, 0, 0, 0, 5, 10, 12, 18, 0], [8599, 100, 0, 0, 0, 0x2, 0, 0, 120, 120, 44801]])] : id === 990 ? [spellsRow(990, "Morgaine the Sly", [[2018, 80, 4, 0, 0, 0, 1, 3, 8, 12, 0]])] : []), users: (id) => (id === 4480 ? [hogger] : id === 990 ? [morgaine] : []) },
-  ai_events: { table: "creature_ai_events", blank: aiRow(0, 0, 0, [], 0, 0, ""), rows: (id) => (id === 448 ? [aiRow(44801, 448, 2, [30, 0, 0, 0], 0, 44801, "Hogger - Enrage at 30% HP"), aiRow(44802, 448, 4, [], 0, 44802, "Hogger - Yell on Aggro")] : []) },
+  ai_events: { table: "creature_ai_events", blank: aiRow(0, 0, 0, [], 0, 0, ""), rows: (id) => (id === 448 ? [aiRow(44801, 448, 2, [30, 0, 0, 0], 0, 44801, "Hogger - Enrage at 30% HP", 5), aiRow(44802, 448, 4, [], 0, 44802, "Hogger - Yell on Aggro")] : []) },
 };
 const INDEX: Record<string, unknown[]> = {
   vendor: [[99, 1, 1, "Morgaine the Sly", "morgaine the sly"]],
@@ -110,11 +126,13 @@ export function creatureCall(fn: string, args: any): { value: unknown } | null {
       console.info("forge (mock) history:", args.label, args.lists);
       return { value: { saved: true, record: load(args.id) } };
     }
+    case "creature.stats":
+      return { value: stats() };
     case "creature.next_id":
       return { value: Math.max(...creatures.keys()) + 1 };
     case "creature.add": {
       const id = Math.max(...creatures.keys()) + 1;
-      creatures.set(id, creature(id, args.name, args.subname ?? "", { level_min: args.level_min, level_max: args.level_max, faction: args.faction, display_id1: args.display, display_probability1: 100, display_total_probability: 100, unit_class: args.class, rank: args.rank, type: args.type }));
+      creatures.set(id, creature(id, args.name, args.subname ?? "", { level_min: args.level_min, level_max: args.level_max, faction: args.faction, display_id1: args.display, display_probability1: 100, display_total_probability: 100, unit_class: args.class, rank: args.rank, type: args.type, health_multiplier: args.health_multiplier, damage_multiplier: args.damage_multiplier, damage_variance: 0.14, base_attack_time: 2000 }));
       return { value: id };
     }
     case "creature.plan_delete":
@@ -123,7 +141,7 @@ export function creatureCall(fn: string, args: any): { value: unknown } | null {
       if (LOOT_TABLE[args.kind]) {
         const table = LOOT_TABLE[args.kind];
         const own = args.kind === "loot" && args.id === 448;
-        const rows = own ? [lootRow(448, 1307, 100), lootRow(448, 2209, 4.2)] : args.id > 0 ? [lootRow(args.id, 2209, 50)] : [];
+        const rows = own ? [lootRow(448, 1307, 100), lootRow(448, 2209, 4.2, 6)] : args.id > 0 ? [lootRow(args.id, 2209, 50)] : [];
         const users = own ? [hogger] : args.id > 0 ? [{ kind: "creature", id: 99, name: "Morgaine the Sly", text: "Morgaine the Sly (creature 99)" }] : [];
         return { value: { kind: args.kind, id: args.id, record: { parts: [{ table, rows }], defaults: [[table, lootRow(0, 0, 0)]], limits: [] }, users, references: [] } };
       }
@@ -133,7 +151,7 @@ export function creatureCall(fn: string, args: any): { value: unknown } | null {
       }
       if (OTHER[args.kind]) {
         const o = OTHER[args.kind];
-        const ai = args.kind === "ai_events" ? { conditions: {}, free_ids: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => args.id * 100 + n) } : null;
+        const ai = args.kind === "ai_events" ? { free_ids: Array.from({ length: 20 }, (_, n) => args.id * 100 + n + 1) } : null;
         return { value: { kind: args.kind, id: args.id, record: { parts: [{ table: o.table, rows: o.rows(args.id) }], defaults: [[o.table, o.blank]], limits: [] }, users: o.users?.(args.id) ?? [], references: [], ai } };
       }
       return null;

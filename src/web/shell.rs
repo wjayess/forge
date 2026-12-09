@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
+use crate::changes::updates::Updates;
 use crate::startup::config::{DatabaseConfig, ForgeConfig};
 use crate::db::{Db, DbState, Spawn};
 use crate::records::spawns::SpawnKind;
@@ -59,7 +60,7 @@ pub fn browse_updates(_main_thread: bevy::ecs::system::NonSendMarker, mut st: Re
     if let Err(e) = cfg.save() {
         db.notices.push(format!("Couldn't save the settings: {e}"));
     }
-    db.list_updates(cfg.updates_dir());
+    db.list_updates(Updates::of(&cfg));
 }
 
 fn form_json(f: &DatabaseConfig) -> Value {
@@ -382,16 +383,16 @@ pub fn drive(
                 Ok(())
             }
             "changes.updates" => {
-                db.list_updates(cfg.updates_dir());
+                db.list_updates(Updates::of(&cfg));
                 Ok(())
             }
             "changes.updates_browse" => {
                 st.browse = true;
                 Ok(())
             }
-            "changes.import" => match cfg.updates_dir() {
-                Some(dir) => {
-                    db.import_updates(dir);
+            "changes.import" => match Updates::of(&cfg) {
+                Some(updates) => {
+                    db.import_updates(updates);
                     Ok(())
                 }
                 None => Err("Pick the VMaNGOS updates' folder first.".to_string()),
@@ -438,7 +439,7 @@ pub fn drive(
             "undo": db.history.iter().any(|e| e.applied),
             "updates": {
                 "folder": u.folder, "error": u.error, "running": u.running,
-                "pending": u.pending.iter().map(|(id, what)| json!([id, what])).collect::<Vec<_>>(),
+                "pending": u.pending.iter().map(|(id, db, what)| json!([id, db, what])).collect::<Vec<_>>(),
             },
         })
     });

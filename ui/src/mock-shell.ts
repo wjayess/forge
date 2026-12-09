@@ -79,9 +79,10 @@ const changes = {
     error: "",
     running: "",
     pending: [
-      ["20261201093012", "Fix Hogger's damage."],
-      ["20261203105642", "Fix Baron Rivendare only summoning one skeleton at a time."],
-    ] as [string, string][],
+      ["20261201093012", "world", "Fix Hogger's damage."],
+      ["20261202120000", "characters", "Add a column for pet talents."],
+      ["20261203105642", "world", "Fix Baron Rivendare only summoning one skeleton at a time."],
+    ] as [string, string, string][],
   },
 };
 let conflict: unknown = null;

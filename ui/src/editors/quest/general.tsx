@@ -49,7 +49,7 @@ export function Zone({ c, st }: { c: C; st: State }) {
   const z = int(r, "ZoneOrSort");
   return (
     <span className="row">
-      <Choice width={110} value={z < 0 ? 1 : 0} options={options([[0, "Zone"], [1, "Category"]])} onChange={(k) => (k === 1) !== z < 0 && setRow(c, (x) => setInt(x, "ZoneOrSort", -z))} />
+      <Choice value={z < 0 ? 1 : 0} options={options([[0, "Zone"], [1, "Category"]])} onChange={(k) => (k === 1) !== z < 0 && setRow(c, (x) => setInt(x, "ZoneOrSort", -z))} />
       <Id c={c} col="ZoneOrSort" lookup={z < 0 ? st.dbc.questSorts : st.dbc.zones} negative={z < 0} />
     </span>
   );

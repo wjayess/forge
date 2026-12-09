@@ -1,5 +1,5 @@
 //! Rows changed outside forge, and VMaNGOS' own updates: the snapshot's checks, what the
-//! Changes window lists (each row with Keep and Discard), and running the world database's
+//! Changes window lists (each row with Keep and Discard), and running the server databases'
 //! migrations ([`crate::changes::snapshot`], [`crate::changes::updates`]).
 //!
 //! A check, a new snapshot and an import each run on a thread and a login of their own (they
@@ -7,6 +7,7 @@
 //! through the session's [`Inbox`], so it is dealt with on the worker's thread like any job.
 
 use super::*;
+use crate::changes::updates::{self, Logins, Updates};
 
 /// What an import thread did.
 struct Import {
@@ -26,13 +27,14 @@ struct Import {
     snapshot: Option<(Vec<u8>, snapshot::Info)>,
 }
 
-/// The VMaNGOS updates the world database hasn't had, for the Changes window.
+/// The VMaNGOS updates the server's databases haven't had, for the Changes window.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdatesState {
     /// The folder they're read from.
     pub folder: Option<String>,
-    /// Each update's id and what it says it does, oldest first.
-    pub pending: Vec<(String, String)>,
+    /// Each update's id, database ("world", "characters"…) and what it says it does, oldest
+    /// first.
+    pub pending: Vec<(String, &'static str, String)>,
     /// Why they couldn't be listed.
     pub error: String,
     /// "Running update 2 of 5…" while an import runs; empty when none is.
@@ -150,25 +152,25 @@ impl Session {
         self.watch.total = self.watch.total.saturating_sub(1);
     }
 
-    /// List the VMaNGOS updates in `folder` the world database hasn't had (`None`: no folder
-    /// was found).
-    pub(super) fn updates_in(&mut self, folder: Option<std::path::PathBuf>) {
-        self.watch.updates_folder = folder;
+    /// List the VMaNGOS updates the server's databases haven't had (`None`: no folder was
+    /// found).
+    pub(super) fn updates_in(&mut self, updates: Option<Updates>) {
+        self.watch.updates_from = updates;
         self.list_updates();
     }
 
     /// List the VMaNGOS updates not run yet, from the folder last asked for.
     fn list_updates(&mut self) {
         let running = std::mem::take(&mut self.watch.updates.running);
-        self.watch.updates = match &self.watch.updates_folder {
+        self.watch.updates = match &self.watch.updates_from {
             None => UpdatesState {
                 error: "The VMaNGOS source's sql/migrations folder wasn't found: pick it.".into(),
                 ..Default::default()
             },
-            Some(dir) => {
-                let folder = Some(dir.display().to_string());
-                match crate::changes::updates::pending(&mut self.conn, &self.world, dir) {
-                    Ok(list) => UpdatesState { folder, pending: list.into_iter().map(|u| (u.id, u.what)).collect(), ..Default::default() },
+            Some(from) => {
+                let folder = Some(from.folder.display().to_string());
+                match updates::pending(&mut Logins::new(&mut self.conn, from), from) {
+                    Ok(list) => UpdatesState { folder, pending: list.into_iter().map(|u| (u.id, u.db.word(), u.what)).collect(), ..Default::default() },
                     Err(error) => UpdatesState { folder, error, ..Default::default() },
                 }
             }
@@ -177,12 +179,13 @@ impl Session {
         self.send(DbEvent::Updates(self.watch.updates.clone()));
     }
 
-    /// Run the VMaNGOS updates not run yet, on a thread and a login of its own: the database is
-    /// checked against the snapshot first (anything changed outside forge must be answered before,
-    /// so an update's rows are never mixed with others), then each update runs, then what they
-    /// changed is compared with the snapshot and a new one is taken. The answer comes back as a
+    /// Run the VMaNGOS updates not run yet, every database's, on a thread and logins of its own:
+    /// the world database is checked against the snapshot first (anything changed outside
+    /// forge must be answered before, so an update's rows are never mixed with others), then
+    /// each update runs on its database, oldest first, then what they changed in the world is
+    /// compared with the snapshot and a new one is taken. The answer comes back as a
     /// [`Session::imported`].
-    pub(super) fn import(&mut self, folder: std::path::PathBuf) {
+    pub(super) fn import(&mut self, from: Updates) {
         if !self.watch.busy.is_empty() {
             return self.notice("forge is still reading the database: try again in a moment.");
         }
@@ -216,7 +219,8 @@ impl Session {
                 if before.total > 0 {
                     return Ok(nothing(Some(before)));
                 }
-                let list = crate::changes::updates::pending(&mut conn, &world, &folder)?;
+                let mut logins = Logins::new(&mut conn, &from);
+                let list = updates::pending(&mut logins, &from)?;
                 if list.is_empty() {
                     return Ok(nothing(None));
                 }
@@ -224,12 +228,13 @@ impl Session {
                 for (i, u) in list.iter().enumerate() {
                     let of = list.len();
                     inbox.ask(move |s| s.import_step(job, i, of));
-                    if let Err(e) = crate::changes::updates::run(&mut conn, &world, u) {
-                        failed = Some(format!("{}: {e}", u.id));
+                    if let Err(e) = updates::run(&mut logins, u) {
+                        failed = Some(format!("{} ({}): {e}", u.id, u.db.word()));
                         break;
                     }
                     ran.push(u.id.clone());
                 }
+                drop(logins);
                 // What they changed: the rows on records forge has changes for are all kept.
                 let shape = crate::changes::history::Tables::read(&mut conn, &world).map_err(|e| e.to_string())?;
                 let after = snapshot::check(&mut conn, &world, &tag, &bytes, &shape, &tracked, ours.clone())?;

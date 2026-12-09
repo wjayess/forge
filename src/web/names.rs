@@ -1,7 +1,9 @@
 //! Names every web editor looks ids up in, as topics the page follows:
 //!
 //! - `names.dbc`: the client's tables (spells, factions, skills, zones, item sets, quest
-//!   categories and types, emotes), sent again when the faction names are read again;
+//!   categories and types, emotes, maps, sounds, flight paths, mail templates, random suffixes,
+//!   pet spell lists, blood, spell focuses, languages, auction houses, page looks), sent again
+//!   when the faction names are read again;
 //! - `names.quests`, `names.creatures`: every quest's title, every creature's name (the worker's
 //!   catalogs, asked for when first watched, sent again when they change);
 //! - `lock.catalog`: the lock types and what opens each lock ([`crate::records::locks`]), following
@@ -11,6 +13,9 @@
 //!   and the faction it is a template of (its ✏ opens that faction);
 //! - `names.items`: every item's name (the item catalog, asked for when first watched);
 //! - `names.objects`: every gameobject's name (the templates the world loaded).
+//!
+//! The call `names.world` → `{events, triggers, suffixes}`: every game event and area trigger
+//! with its name, every random suffix list with its suffixes' ids (the world database's: [`crate::records::names`]).
 //!
 //! And the lock box's call: `lock.load {id}` → `{row, missing, users, blank}`: the lock's row of
 //! `Lock.dbc` (as typed cells), who else uses it (`[[what, entry, name]]`), and an empty lock row
@@ -111,6 +116,9 @@ pub fn drive(
             }
         }
     }
+    for c in msgs.calls("names.world") {
+        db.answer(c.id, |s| s.world_names().map_err(|e| format!("Reading game events and area triggers: {e}")));
+    }
     for c in msgs.calls("lock.load") {
         st.lock_loads.push((c.id, c.args["id"].as_u64().unwrap_or(0) as u32));
     }
@@ -129,6 +137,17 @@ pub fn drive(
                 "quest_sorts": pairs(&cat.quest_sorts),
                 "quest_types": pairs(&cat.quest_types),
                 "emotes": pairs(&cat.emotes),
+                "maps": pairs(&cat.maps),
+                "sounds": pairs(&cat.sounds),
+                "taxi_paths": pairs(&cat.taxi_paths),
+                "mails": pairs(&cat.mails),
+                "suffixes": pairs(&cat.suffixes),
+                "pet_spells": pairs(&cat.pet_spells),
+                "bloods": pairs(&cat.bloods),
+                "spell_focus": pairs(&cat.spell_focus),
+                "languages": pairs(&cat.languages),
+                "auction_houses": pairs(&cat.auction_houses),
+                "page_looks": pairs(&cat.page_looks),
             }),
         );
     }

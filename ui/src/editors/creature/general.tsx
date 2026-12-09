@@ -36,9 +36,9 @@ export function Displays({ c, st }: { c: C; st: State }) {
           <span className="row nowrap" key="d">
             <IdBox value={id} lookup={st.displays.lookup} openWith={displayFrom(c, `display_id${k}`)} onChange={(v) => rc.setRow((x) => setInt(x, `display_id${k}`, v))} />
           </span>,
-          <NumberBox key="p" width={70} value={int(r, `display_probability${k}`)} min={0} max={65535} onChange={(v) => rc.setRow((x) => setInt(x, `display_probability${k}`, v))} />,
+          <NumberBox key="p" value={int(r, `display_probability${k}`)} min={0} max={65535} onChange={(v) => rc.setRow((x) => setInt(x, `display_probability${k}`, v))} />,
           <span className="row nowrap" key="s">
-            <NumberBox decimal width={70} value={scale} min={0} max={100} onChange={(v) => rc.setRow((x) => setFloat(x, `display_scale${k}`, v))} />
+            <NumberBox decimal value={scale} min={0} max={100} onChange={(v) => rc.setRow((x) => setFloat(x, `display_scale${k}`, v))} />
             {scale === 0 && <span className="weak">{`model's own (×${trimNum(st.displays.scales.get(id) ?? 1)})`}</span>}
           </span>,
         ];

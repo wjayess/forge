@@ -149,7 +149,7 @@ pub fn commands() -> Vec<Command> {
             .f("datalong2", "flags", "flags:cast", "How it's cast.")
             .at(),
         C::new(16, "Play a sound", "Plays a sound.")
-            .f("datalong", "sound", "num", "The sound (SoundEntries.dbc).")
+            .f("datalong", "sound", "sound", "The sound (SoundEntries.dbc).")
             .f("datalong2", "flags", "flags:sound", "Who hears it.")
             .at(),
         C::new(17, "Give an item", "Gives the player an item.")
@@ -188,7 +188,7 @@ pub fn commands() -> Vec<Command> {
         C::new(29, "Change threat", "Changes its threat toward some of its enemies.")
             .f("datalong", "toward", "choice:threat", "Whose threat changes.")
             .f("x", "by", "pct", "Percent added (negative takes away)."),
-        C::new(30, "Fly a taxi path", "Puts the player on a flight path.").f("datalong", "path", "num", "The taxi path (TaxiPath.dbc)."),
+        C::new(30, "Fly a taxi path", "Puts the player on a flight path.").f("datalong", "path", "taxi_path", "The taxi path (TaxiPath.dbc)."),
         C::new(31, "Stop the script if…", "Ends the script when a creature is (or isn't) near.")
             .f("datalong", "creature", "creature", "The creature looked for; 0 = the source itself.")
             .f("datalong2", "within", "yd", "How far it looks.")
@@ -205,7 +205,7 @@ pub fn commands() -> Vec<Command> {
             .f("datalong", "face", "choice:turn", "The target, or the facing given.")
             .f("o", "facing", "float", "Radians (with \"the facing given\").")
             .at(),
-        C::new(36, "Meeting stone", "Joins the player to the meeting stone's queue.").f("datalong", "area", "num", "The area (AreaTable.dbc)."),
+        C::new(36, "Meeting stone", "Joins the player to the meeting stone's queue.").f("datalong", "area", "area", "The area (AreaTable.dbc)."),
         C::new(37, "Set instance data", "Sets a number the instance's script keeps.")
             .f("datalong", "field", "num", "Which number.")
             .f("datalong2", "value", "num", "The value.")
@@ -241,7 +241,7 @@ pub fn commands() -> Vec<Command> {
             .f("datalong", "health", "num", "The least health; 0 = off.")
             .f("datalong2", "is a percent", "yesno", "\"health\" is a percent."),
         C::new(53, "Game event", "Starts or stops a game event.")
-            .f("datalong", "event", "num", "The game event.")
+            .f("datalong", "event", "game_event", "The game event.")
             .f("datalong2", "start", "yesno", "On = start, off = stop.")
             .f("datalong3", "overwrite", "yesno", "Overrides its schedule."),
         C::new(54, "Set a server variable", "Sets one of the server's saved variables.").f("datalong", "index", "num", "Which.").f("datalong2", "value", "num", "The value."),
@@ -324,7 +324,7 @@ pub fn commands() -> Vec<Command> {
             .f("datalong2", "back after", "s", "Seconds until it respawns; 0 = its usual time."),
         C::new(82, "Load an object spawn", "Loads an object spawn that isn't loaded.").f("datalong", "object", "object_guid", "The object spawn's guid."),
         C::new(83, "Quest credit", "Completes the target's \"use object\" or event objective.").at(),
-        C::new(84, "Gossip menu", "Changes which gossip menu it shows.").f("datalong", "menu", "num", "The menu."),
+        C::new(84, "Gossip menu", "Changes which gossip menu it shows.").f("datalong", "menu", "gossip_menu", "The menu."),
         C::new(85, "Send a script event", "Sends an event to the target's AI (AI events \"A script sends an event\").")
             .f("datalong", "event", "num", "The event id.")
             .f("datalong2", "data", "num", "What is sent along.")
@@ -339,7 +339,7 @@ pub fn commands() -> Vec<Command> {
             .f("datalong2", "with its group", "yesno", "Loads its group too."),
         C::new(92, "Start a script on the zone", "Runs a generic script on every player in a zone.")
             .f("datalong", "script", "script", "The generic script.")
-            .f("datalong2", "zone", "num", "The zone (AreaTable.dbc).")
+            .f("datalong2", "zone", "area", "The zone (AreaTable.dbc).")
             .f("datalong3", "with pets", "yesno", "Their pets too."),
         C::new(93, "Follow escort", "Follows the target as an escort.").f("datalong", "follow", "yesno", "On or off.").at(),
     ]
@@ -443,6 +443,11 @@ pub fn catalog_json() -> Value {
         "flags": DATA_FLAGS.iter().map(|(v, n)| json!([v, n])).collect::<Vec<_>>(),
         "options": options(),
     })
+}
+
+/// The command values that name a condition: (command, column).
+pub fn condition_values() -> Vec<(u32, &'static str)> {
+    commands().iter().flat_map(|c| c.fields.iter().filter(|f| f.kind == "condition").map(move |f| (c.id, f.column))).collect()
 }
 
 #[cfg(test)]

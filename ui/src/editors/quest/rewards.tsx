@@ -1,13 +1,14 @@
 // The quest editor's Rewards tab: the items, reputation, XP and money.
 //
-// Money is None or a multiple of what Blizzard's quests of the level usually gave
+// XP and the level 60 money are Blizzard's amounts for the quest's importance; money
+// is typed, with Suggest for what Blizzard's quests of the level usually gave
 // (data/questRewards.ts).
 
 import { int, rows, setInt } from "../../data/record";
 import * as R from "../../data/questRewards";
 import { Slots } from "../../editor/slots";
-import { Choice, moneyText, Option } from "../../kit/boxes";
-import { C, Names, row, setRow, TRIGGERS } from "./shared";
+import { MoneyBox, moneyText } from "../../kit/boxes";
+import { C, Names, range, row, setRow, TRIGGERS } from "./shared";
 
 export const CHOICE: Slots = {
   title: "Choose one of",
@@ -76,22 +77,30 @@ export function MaxLevelMoney({ c, n }: { c: C; n: Names }) {
   );
 }
 
-/** The money reward: none or a multiple of what Blizzard's quests of the level usually gave. */
+/** The money reward as gold, silver and copper, with Suggest for what Blizzard's quests of
+ *  the level usually gave (its hover: the amount, and how often quests like this gave money). */
 export function RewardMoney({ c, n }: { c: C; n: Names }) {
   const r = row(c);
   if (!r) return null;
   const t = n.rewards;
   const [level, m] = [int(r, "QuestLevel"), int(r, "RewOrReqMoney")];
-  // The same column holds money to pay: say so rather than offer a choice over it.
+  // The same column holds money to pay: say so rather than offer a box over it.
   if (m < 0) return <span className="weak">{`None: the player pays ${moneyText(-m)} (Objectives › Other › Pay money)`}</span>;
-  if (R.usualMoney(t, level) === null) return <span>{`${moneyText(m)} (no Blizzard table for level ${level}: set it in Advanced)`}</span>;
-  const now = R.moneyChoice(t, level, m);
-  const options: Option[] = R.MONEY.map(([label], k) => ({ value: k, label: k === 0 ? "None" : `${label} · ${moneyText(R.money(t, level, k) ?? 0)}` }));
-  if (now === null) options.push({ value: -1, label: `Unusual: ${moneyText(m)}`, color: "var(--amber)", off: "Kept until another is picked" });
+  const usual = R.suggestedMoney(t, level);
   const l = R.like(t, R.shapeOf(r, rows(c.rec, TRIGGERS).length > 0, n.ledTo.has(c.loaded.id)));
+  const gave = `Blizzard gave money in ${Math.floor((l.money * 100) / Math.max(1, l.quests))}% of ${l.what}`;
+  const hover =
+    usual === null
+      ? `Blizzard has no usual amount for level ${level}`
+      : usual === m
+        ? `It has what Blizzard's level ${level} quests usually gave: ${moneyText(usual)}`
+        : `${moneyText(usual)}: what Blizzard's level ${level} quests usually gave, when they gave money. ${gave}`;
   return (
-    <span title={`Blizzard gave money in ${Math.floor((l.money * 100) / Math.max(1, l.quests))}% of ${l.what}`}>
-      <Choice value={now ?? -1} options={options} onChange={(k) => setRow(c, (x) => setInt(x, "RewOrReqMoney", R.money(t, level, k) ?? 0))} />
+    <span className="row wrap">
+      <MoneyBox value={m} max={range(c, "RewOrReqMoney")[1]} onChange={(v) => setRow(c, (x) => setInt(x, "RewOrReqMoney", v))} />
+      <button className="small" disabled={usual === null || usual === m} title={hover} onClick={() => usual !== null && setRow(c, (x) => setInt(x, "RewOrReqMoney", usual))}>
+        Suggest
+      </button>
     </span>
   );
 }

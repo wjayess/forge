@@ -3,12 +3,13 @@
 
 import { useState } from "react";
 import { float, int, RecordData, Row, rows, rowsMut, setFloat, setInt } from "../../data/record";
+import { ConditionBox, conditionFrom } from "../../editor/condition";
 import { Copy, Help } from "../../kit/basics";
 import { NumberBox } from "../../kit/boxes";
 import { Host } from "../attached";
 import { newBroadcast, Words } from "../broadcast";
 import { ScriptBox, ScriptLink, useScriptsRead } from "../scripts";
-import { addGreeting, conditionText, dropIfUnused, Edit, elsewhere, GossipInfo, MENU, NPC_TEXT, reserve, SCRIPTS, textRow, VARIANTS } from "./shared";
+import { addGreeting, dropIfUnused, Edit, elsewhere, GossipInfo, MENU, NPC_TEXT, reserve, SCRIPTS, textRow, VARIANTS } from "./shared";
 
 export function Greetings(p: { h: Host; d: RecordData; id: number; info: GossipInfo; edit: Edit }) {
   const { h, d, info, edit } = p;
@@ -32,9 +33,8 @@ export function Greetings(p: { h: Host; d: RecordData; id: number; info: GossipI
               <span className="strong">{`Greeting ${t}`}</span>
               <Copy text={String(t)} />
               <span>{cond === 0 ? "· shown by default; condition" : "· shown when condition"}</span>
-              <NumberBox value={cond} min={0} max={16_777_215} onChange={(v) => void edit((x) => setInt(rowsMut(x, MENU)[i], "condition_id", v))} />
-              <Help text={'Condition: a conditions id that must hold for this greeting to show; 0 = the default one. Conditions are edited elsewhere. "and does": its script (gossip_scripts), steps the server runs when it shows; ⏵ opens them here, + Script makes one.'} />
-              {conditionText(info, cond)}
+              <ConditionBox value={cond} from={conditionFrom(MENU, m, "condition_id", `${h.name}'s greeting ${t}`)} onChange={(v) => void edit((x) => setInt(rowsMut(x, MENU)[i], "condition_id", v))} />
+              <Help text={'Condition: a condition that must hold for this greeting to show (✏ opens it in the Conditions editor); 0 = the default one. "and does": its script (gossip_scripts), steps the server runs when it shows; ⏵ opens them here, + Script makes one.'} />
               <span className="weak">· and does</span>
               <ScriptLink c={h.c} table={SCRIPTS} id={int(m, "script_id")} on={open === i} onToggle={() => setOpen(open === i ? null : i)} />
               <button
@@ -153,7 +153,6 @@ function Variants(p: { h: Host; d: RecordData; t: number; info: GossipInfo; edit
               <Help text="How likely this variant is to be the one shown, against the others' chances." />
               <NumberBox
                 decimal
-                width={60}
                 value={float(nt, `Probability${s}`)}
                 min={0}
                 max={100}

@@ -7,6 +7,7 @@
 // fields, as data) and wizard.tsx (✚ New display).
 
 import { useMemo, useRef, useState } from "react";
+import { useDbcNames } from "../../data/names";
 import { defineEditor } from "../../editor/define";
 import { Catalog, Extra, From, names, Names } from "./shared";
 import { spec } from "./spec";
@@ -23,8 +24,10 @@ export const DisplayEditor = defineEditor<Extra, Catalog, Names, State, { from?:
     // The creature whose ✏ opened it, kept while its display (or the copy made for it) is open.
     const from = useRef<{ from: From; id: number | null } | null>(props.from ? { from: props.from, id: props.id ?? null } : null);
     const lastSave = useRef("");
+    const bloods = useDbcNames().bloods;
     return useMemo(
       () => ({
+        bloods,
         lookChoice,
         setLookChoice,
         from: () => from.current?.from ?? null,
@@ -39,7 +42,7 @@ export const DisplayEditor = defineEditor<Extra, Catalog, Names, State, { from?:
           lastSave.current = "";
         },
       }),
-      [lookChoice],
+      [lookChoice, bloods],
     );
   },
   spec,

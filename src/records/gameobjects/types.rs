@@ -31,6 +31,20 @@ pub enum K {
     Page,
     /// A `conditions` id.
     Condition,
+    /// A `Map.dbc` id.
+    Map,
+    /// An `AreaTable.dbc` id.
+    Zone,
+    /// A `SpellFocusObject.dbc` id.
+    Focus,
+    /// A `Languages.dbc` id.
+    Language,
+    /// A `PageTextMaterial.dbc` id.
+    PageLook,
+    /// An `AuctionHouse.dbc` id.
+    AuctionHouse,
+    /// A `TaxiPath.dbc` id.
+    TaxiPath,
 }
 
 /// One data field: its column number, its name, its kind, its explanation (the ?), and
@@ -130,7 +144,7 @@ pub const BUTTON: &[Field] = &[
 ];
 pub const QUESTGIVER: &[Field] = &[
     h(0, "Lock", K::Lock, LOCK),
-    h(2, "Page look", K::Num, PAGE_LOOK).rare(),
+    h(2, "Page look", K::PageLook, PAGE_LOOK).rare(),
     h(3, "Gossip menu", K::Gossip, "What it says when used"),
     h(4, "Custom animation", K::Num, CUSTOM_ANIM).rare(),
     h(5, "Not interrupted by damage", K::Bool, DAMAGE).rare(),
@@ -187,7 +201,7 @@ pub const CHAIR: &[Field] = &[
     h(2, "Only its creator", K::Bool, "Only who made it can sit"),
 ];
 pub const SPELL_FOCUS: &[Field] = &[
-    h(0, "Focus", K::Num, "SpellFocusObject.dbc id: what spells needing it ask for (anvil 1, forge 3…)"),
+    h(0, "Focus", K::Focus, "SpellFocusObject.dbc id: what spells needing it ask for (anvil 1, forge 3…)"),
     h(1, "Within", K::Yd, "Yards from it the spell works"),
     h(2, "Linked trap", K::Object, TRAP),
     h(3, "Server only", K::Bool, "Never sent to players"),
@@ -196,8 +210,8 @@ pub const SPELL_FOCUS: &[Field] = &[
 ];
 pub const TEXT: &[Field] = &[
     h(0, "Page", K::Page, "page_text id: the first page shown"),
-    h(1, "Language", K::Num, LANGUAGE),
-    h(2, "Page look", K::Num, PAGE_LOOK),
+    h(1, "Language", K::Language, LANGUAGE),
+    h(2, "Page look", K::PageLook, PAGE_LOOK),
     h(3, "Usable mounted", K::Bool, MOUNTED),
 ];
 pub const GOOBER: &[Field] = &[
@@ -209,8 +223,8 @@ pub const GOOBER: &[Field] = &[
     h(5, "Used up", K::Bool, "Despawns once used"),
     h(6, "Cooldown", K::Secs, "Seconds between uses"),
     h(7, "Page", K::Page, "page_text id shown when used"),
-    h(8, "Language", K::Num, LANGUAGE).rare(),
-    h(9, "Page look", K::Num, PAGE_LOOK).rare(),
+    h(8, "Language", K::Language, LANGUAGE).rare(),
+    h(9, "Page look", K::PageLook, PAGE_LOOK).rare(),
     h(10, "Casts", K::Spell, "The spell cast on whoever uses it"),
     h(11, "Not interrupted by damage", K::Bool, DAMAGE).rare(),
     h(12, "Linked trap", K::Object, TRAP),
@@ -244,13 +258,13 @@ pub const CAMERA: &[Field] = &[
     h(3, "Open text", K::Num, OPEN_TEXT).rare(),
 ];
 pub const MO_TRANSPORT: &[Field] = &[
-    h(0, "Route", K::Num, "TaxiPath.dbc id it travels"),
+    h(0, "Route", K::TaxiPath, "TaxiPath.dbc id it travels"),
     h(1, "Speed", K::Num, "How fast it travels its route (yards per second)"),
     h(2, "Acceleration", K::Num, "How fast it speeds up leaving a stop and slows down coming in"),
     h(3, "Event at start", K::Event, "event_scripts id run when it leaves a stop"),
     h(4, "Event at stop", K::Event, "event_scripts id run when it arrives at a stop"),
     h(5, "Physics", K::Num, "A client physics setting for riding on it; usually 0"),
-    h(6, "Map", K::Num, "Map.dbc id of the transport's own map (the ship itself)"),
+    h(6, "Map", K::Map, "Map.dbc id of the transport's own map (the ship itself)"),
 ];
 pub const FISHING_NODE: &[Field] = &[h(1, "Loot table", K::Loot, "What it gives when looted")];
 pub const RITUAL: &[Field] = &[
@@ -263,7 +277,7 @@ pub const RITUAL: &[Field] = &[
     h(6, "Casters grouped", K::Bool, "Helpers must be in the caster's group"),
     h(7, "No target check", K::Bool, "Starts without checking the caster's target"),
 ];
-pub const AUCTION: &[Field] = &[h(0, "Auction house", K::Num, "AuctionHouse.dbc id")];
+pub const AUCTION: &[Field] = &[h(0, "Auction house", K::AuctionHouse, "AuctionHouse.dbc id")];
 pub const GUARDPOST: &[Field] = &[
     h(0, "Summons", K::Creature, "The creature it calls"),
     h(1, "Charges", K::Num, "Times it can be used (0 = endless)"),
@@ -279,7 +293,7 @@ pub const SPELLCASTER: &[Field] = &[
 pub const MEETING_STONE: &[Field] = &[
     h(0, "Level from", K::Num, "The lowest level that can use it"),
     h(1, "Level to", K::Num, "The highest level that can use it"),
-    h(2, "Zone", K::Num, "AreaTable.dbc id of the dungeon"),
+    h(2, "Zone", K::Zone, "AreaTable.dbc id of the dungeon"),
 ];
 pub const FLAGSTAND: &[Field] = &[
     h(0, "Lock", K::Lock, LOCK),

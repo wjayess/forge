@@ -14,13 +14,12 @@ export function NewText(p: WizardProps & { st: State }) {
   const w = useWizard("text", p);
   return (
     <Wizard
-      title="New text"
       noun="text"
+      name={words}
       w={w}
       p={p}
       blocker={words.trim() === "" ? "Write its words" : null}
       after="Its language, sound, emotes and translations are set in the editor afterwards. A script's Say step or a gossip menu then picks it by its id."
-      idHelp="Its id: the next free one, taken again when it's created."
       onCreate={() => w.create({ words, chat_type: chat })}
     >
       <FieldBlock name="Words" help="What is said or shown. $N = the player's name.">

@@ -79,7 +79,7 @@ export function SharedPicker(p: { noun: string; lookup: Lookup; current: number;
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLButtonElement>(null);
-  const found = useMemo(() => (open ? p.lookup.search(q, 80).filter(([id]) => id !== p.current) : []), [open, q, p.lookup, p.current]);
+  const found = useMemo(() => (open ? p.lookup.search(q, 0, 80).filter(([id]) => id !== p.current) : []), [open, q, p.lookup, p.current]);
   return (
     <>
       <button

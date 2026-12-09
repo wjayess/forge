@@ -37,8 +37,6 @@ use crate::records::record::{self, int, Record};
 /// What a gossip menu's editor reads besides its rows.
 #[derive(Clone, Debug, Default)]
 pub struct GossipInfo {
-    /// Condition id → what it checks ("Quest rewarded (8): 123, 0").
-    pub conditions: HashMap<u32, String>,
     /// `npc_text` id → the other menus showing it.
     pub text_others: HashMap<u32, Vec<u32>>,
     /// `broadcast_text` id → how many places outside this menu use it (other texts and menus,
@@ -122,8 +120,6 @@ pub struct ListRecord {
 /// What the AI events editor reads besides the rows.
 #[derive(Clone, Debug, Default)]
 pub struct AiInfo {
-    /// Condition id → what it checks.
-    pub conditions: HashMap<u32, String>,
     /// Event ids free in both DBs for new events: the creature's entry × 100 + 1 … 99 first
     /// (VMaNGOS' habit), then past the highest.
     pub free_ids: Vec<u32>,

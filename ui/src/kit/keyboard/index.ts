@@ -7,6 +7,7 @@
 //   owner.ts       who gets the keyboard, the page or the world (`useKeys`, `useWorldModal`)
 //   focusedBox.ts  the list box in focus (only it has picked rows)
 //   menuLines.ts   menus and lists picked from with ↑ / ↓ and Enter
+//   wrap.ts        ↑ / ↓ past a list's end go round to its other end (`lineAfter`)
 //   page.ts        what the rules ask of the page (a typing box? a popup up?)
 
 export * from "./claims";
@@ -15,3 +16,4 @@ export { focusedBox } from "./focusedBox";
 export { startKeys } from "./keyboard";
 export { useKeys, useWorldModal } from "./owner";
 export { PLAIN } from "./page";
+export { lineAfter } from "./wrap";

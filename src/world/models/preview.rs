@@ -79,8 +79,8 @@ pub struct ModelPreview {
     size: Option<(f32, f32)>,
     /// Where it stands (Bevy space).
     at: Vec3,
-    /// Its facing: dragging the preview turns it.
-    pub yaw: f32,
+    /// Its facing: dragging the preview turns it (0 = the start, facing the view).
+    yaw: f32,
     /// The view's tilt (radians, + = from above), the left-drag's up and down.
     tilt: Option<f32>,
     /// Turning on its own.
@@ -96,20 +96,32 @@ pub struct ModelPreview {
     want_px: u32,
     /// The display names no model (or its file failed).
     empty: bool,
+    /// What the model asked for belongs to ([`ModelPreview::show`]'s `who`).
+    pending_who: u64,
+    /// What the view was last set up for: who and the model's file. Another one starts the
+    /// view as it first was ([`ModelPreview::recenter`]); the same one, its look changed, keeps
+    /// the view as it is.
+    framed: Option<(u64, String)>,
 }
 
 impl ModelPreview {
     /// Ask for the preview this frame: `make` is called only when `sig` differs from what's
     /// shown. Returns whether the model stands, is still coming, or there is none.
     /// `px` = the view's side in physical pixels (the image follows it).
-    pub fn show(&mut self, sig: u64, px: f32, make: impl FnOnce() -> Option<Want>) -> Status {
+    /// `who` names what is shown (a record and the display picked for it): another one, or
+    /// another model file, recenters the view.
+    pub fn show(&mut self, sig: u64, who: u64, px: f32, make: impl FnOnce() -> Option<Want>) -> Status {
         self.asked = Some(sig);
         self.want_px = self.want_px.max(px.max(0.0) as u32);
         if self.shown != Some(sig) && self.pending.as_ref().is_none_or(|p| p.sig != sig) {
             match make() {
-                Some(w) => self.pending = Some(w),
+                Some(w) => {
+                    self.pending = Some(w);
+                    self.pending_who = who;
+                }
                 None => {
                     self.pending = None;
+                    self.framed = None;
                     self.shown = Some(sig);
                     self.empty = true;
                 }
@@ -148,17 +160,25 @@ impl ModelPreview {
         self.tilt.unwrap_or(START_TILT)
     }
 
-    /// Pan, zoom and tilt back to the start.
+    /// Turn it by `by` radians (a drag; stops Spin).
+    pub fn turn_by(&mut self, by: f32) {
+        self.spin = false;
+        self.yaw = (self.yaw + by).rem_euclid(std::f32::consts::TAU);
+    }
+
+    /// The view as it first was: facing, tilt, pan and zoom back to the start (Spin kept).
     pub fn recenter(&mut self) {
+        self.yaw = 0.0;
         self.tilt = None;
         self.pan = Vec2::ZERO;
         self.pan_asked = Vec2::ZERO;
         self.zoom = 1.0;
     }
 
-    /// Panned or zoomed away from the start.
+    /// Turned, tilted, panned or zoomed away from the start (a spin's turning doesn't count).
     pub fn moved(&self) -> bool {
-        self.tilt.is_some_and(|t| (t - START_TILT).abs() > 0.001)
+        (!self.spin && self.yaw.min(std::f32::consts::TAU - self.yaw) > 0.001)
+            || self.tilt.is_some_and(|t| (t - START_TILT).abs() > 0.001)
             || self.pan != Vec2::ZERO
             || self.pan_asked != Vec2::ZERO || (self.zoom() - 1.0).abs() > 0.001
     }
@@ -262,6 +282,7 @@ pub fn drive_preview(
         p.pending = None;
         p.size = None;
         p.empty = false;
+        p.framed = None;
         return;
     }
     // The camera and its image, made once.
@@ -311,6 +332,11 @@ pub fn drive_preview(
     }
     // A new display: the old model goes, the new one is resolved.
     if let Some(want) = p.pending.take() {
+        let framed = Some((p.pending_who, want.model.model_path.clone()));
+        if p.framed != framed {
+            p.recenter();
+            p.framed = framed;
+        }
         if let Some(root) = p.root.take() {
             despawn_model(&mut commands, root, &extras);
         }

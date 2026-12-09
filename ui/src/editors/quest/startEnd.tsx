@@ -92,7 +92,6 @@ export function WhoList({ c, all, start }: { c: C; all: All; start: boolean }) {
       rows={lines.map((l) => [
         <Choice
           key="k"
-          width={90}
           value={l.w}
           options={options(WHO_NAMES.filter(([w]) => kinds.includes(w as Who)))}
           onChange={(w) => {

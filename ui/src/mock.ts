@@ -4,6 +4,7 @@
 // page isn't inside forge).
 
 import type { Msg } from "./bridge";
+import { CONDITION_TOPICS, conditionCall } from "./mock-conditions";
 import { CREATURE_TOPICS, creatureCall } from "./mock-creatures";
 import { addQuest, deleteQuest, QUEST_TOPICS, questCall, undoQuestAdd } from "./mock-quests";
 import { FACTION_TOPICS, factionCall } from "./mock-factions";
@@ -129,6 +130,7 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
   if (m.t === "sub" && typeof m.topic === "string" && ITEM_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: ITEM_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && FACTION_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: FACTION_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && SCRIPT_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: SCRIPT_TOPICS[m.topic]() }, 200);
+  if (m.t === "sub" && typeof m.topic === "string" && CONDITION_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: CONDITION_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && SHELL_TOPICS[m.topic]) push(m.topic, structuredClone(SHELL_TOPICS[m.topic]()));
   if (m.t !== "call") return;
   // A record's save carries the scripts edited beside it, whatever the record.
@@ -215,6 +217,11 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
             history++;
             push("app", app());
             push("text.catalog", SCRIPT_TOPICS["text.catalog"]());
+          }) ??
+          conditionCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("condition.catalog", CONDITION_TOPICS["condition.catalog"]());
           }) ??
           shellCall(m.fn as string, args, (topic) => push(topic, structuredClone(SHELL_TOPICS[topic]())));
         if (it) return void reply(it.value);

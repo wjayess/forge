@@ -411,23 +411,52 @@ pub struct ServerConf {
     pub patch: Option<u32>,
     /// `DataDir`, as written.
     pub data_dir: Option<String>,
-    /// The database names in `CharacterDatabase.Info`, `LogsDatabase.Info` and
-    /// `LoginDatabase.Info`.
-    pub characters_db: Option<String>,
-    pub logs_db: Option<String>,
-    pub login_db: Option<String>,
+    /// `CharacterDatabase.Info`, `LogsDatabase.Info` and `LoginDatabase.Info` (the logon
+    /// database, realmd's).
+    pub characters: Option<DbInfo>,
+    pub logs: Option<DbInfo>,
+    pub logon: Option<DbInfo>,
 }
 
-/// Parse `WorldDatabase.Info = "host;port;user;password;database"` and `WowPatch = N`.
+/// One of mangosd.conf's database lines: `"host;port;user;password;database"`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DbInfo {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub password: String,
+    /// The database's name.
+    pub name: String,
+}
+
+impl DbInfo {
+    /// Read the line `key = value` holds.
+    fn parse(key: &str, value: &str) -> Result<Self, String> {
+        let parts: Vec<&str> = value.split(';').collect();
+        let [host, port, user, password, name] = parts.as_slice() else {
+            return Err(format!("{key} should be \"host;port;user;password;database\", found {} fields", parts.len()));
+        };
+        Ok(Self {
+            // "." means a local named pipe / socket to mangosd; forge connects over TCP.
+            host: if *host == "." { "127.0.0.1".into() } else { host.to_string() },
+            port: port.parse().unwrap_or(3306),
+            user: user.to_string(),
+            password: password.to_string(),
+            name: name.to_string(),
+        })
+    }
+
+    /// `like` with this line's server and login: how forge reaches this database.
+    pub fn login(&self, like: &DatabaseConfig) -> DatabaseConfig {
+        DatabaseConfig { host: self.host.clone(), port: self.port, user: self.user.clone(), password: self.password.clone(), ..like.clone() }
+    }
+}
+
+/// Parse `WorldDatabase.Info`, the other databases' lines, `WowPatch` and `DataDir`.
 pub fn read_server_conf(conf: &Path) -> Result<ServerConf, String> {
     let text = std::fs::read_to_string(conf).map_err(|e| format!("{}: {e}", conf.display()))?;
-    let mut info = None;
-    let mut patch = None;
-    let mut data_dir = None;
-    let mut characters_db = None;
-    let mut logs_db = None;
-    let mut login_db = None;
-    let db_name = |v: &str| v.rsplit(';').next().map(str::to_string);
+    let (mut world, mut patch, mut data_dir) = (None, None, None);
+    let (mut characters, mut logs, mut logon) = (None, None, None);
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('#') || line.is_empty() {
@@ -436,41 +465,30 @@ pub fn read_server_conf(conf: &Path) -> Result<ServerConf, String> {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
-        let value = value.trim().trim_matches('"');
-        match key.trim() {
-            "WorldDatabase.Info" => info = Some(value.to_string()),
+        let (key, value) = (key.trim(), value.trim().trim_matches('"'));
+        match key {
+            "WorldDatabase.Info" => world = Some(DbInfo::parse(key, value)?),
             "WowPatch" => patch = value.parse().ok(),
             "DataDir" => data_dir = Some(value.to_string()),
-            "CharacterDatabase.Info" => characters_db = db_name(value),
-            "LogsDatabase.Info" => logs_db = db_name(value),
-            "LoginDatabase.Info" => login_db = db_name(value),
+            // A line that can't be read leaves that database unknown (only the world's is a must).
+            "CharacterDatabase.Info" => characters = DbInfo::parse(key, value).ok(),
+            "LogsDatabase.Info" => logs = DbInfo::parse(key, value).ok(),
+            "LoginDatabase.Info" => logon = DbInfo::parse(key, value).ok(),
             _ => {}
         }
     }
-    let info = info.ok_or("no WorldDatabase.Info line in mangosd.conf")?;
-    let parts: Vec<&str> = info.split(';').collect();
-    let [host, port, user, password, world_db] = parts.as_slice() else {
-        return Err(format!(
-            "WorldDatabase.Info should be \"host;port;user;password;database\", found {} fields",
-            parts.len()
-        ));
-    };
+    let world = world.ok_or("no WorldDatabase.Info line in mangosd.conf")?;
     Ok(ServerConf {
-        // "." means a local named pipe / socket to mangosd; forge connects over TCP.
-        host: if *host == "." {
-            "127.0.0.1".into()
-        } else {
-            host.to_string()
-        },
-        port: port.parse().unwrap_or(3306),
-        user: user.to_string(),
-        password: password.to_string(),
-        world_db: world_db.to_string(),
+        host: world.host,
+        port: world.port,
+        user: world.user,
+        password: world.password,
+        world_db: world.name,
         patch,
         data_dir,
-        characters_db,
-        logs_db,
-        login_db,
+        characters,
+        logs,
+        logon,
     })
 }
 
@@ -530,9 +548,9 @@ mod tests {
             world_db: "world".into(),
             patch: Some(8),
             data_dir: None,
-            characters_db: None,
-            logs_db: None,
-            login_db: None,
+            characters: None,
+            logs: None,
+            logon: None,
         }));
         let db = cfg.effective_db();
         assert_eq!((db.host.as_str(), db.port, db.user.as_str(), db.password.as_str()), ("127.0.0.1", 3307, "wow", "secret"));

@@ -12,6 +12,7 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../bridge";
 import { float, int, newRow, RecordData, Row, rows, rowsMut, setFloat, setInt, trim } from "../data/record";
+import { ConditionBox, conditionFrom } from "../editor/condition";
 import { useReading } from "../editor/settle";
 import { Copy, Cut, Popover } from "../kit/basics";
 import { Check, IdBox, NumberBox, SearchBox, TextBox } from "../kit/boxes";
@@ -47,7 +48,7 @@ function useSuggestion(item: number, rank: number | undefined, grouped: boolean)
 // ── The rows ────────────────────────────────────────────────────────────────────────────────────
 
 const COLUMNS: Col[] = [
-  { heading: "Item", help: "The item that drops (✏ opens it in the item editor). A shared drop list's row rolls that whole list instead (⏵ opens it under the box; its items show on hover).", fill: true },
+  { heading: "Item", help: "The item that drops (✏ opens it in the item editor). A shared drop list's row rolls that whole list instead (⏵ opens it under the box; its items show on hover). \"only if\" under it: it drops only while that condition holds (✏ opens it in the Conditions editor).", fill: true },
   { heading: "Chance", help: "Its chance to drop, in percent, rolled on its own for each kill or opening. In a group: its share of the group's one drop (0 = an equal share of what the others leave). Suggest puts in what Blizzard's loot usually gives an item like it (hover it for where the number comes from)." },
   { heading: "Quest", help: "On: it only drops for players on a quest that needs it (and only while they still need some)." },
   { heading: "Count", help: "How many drop at once: a random number in this range. For a shared drop list: how many times the list is rolled." },
@@ -67,8 +68,9 @@ export function Suggest(p: { item: number; rank?: number; grouped: boolean; onPi
 }
 
 /** A row's patch range when it's limited (a trainer's spell: `builds`, the client builds),
- *  and its condition (read only). */
-export function Extras({ r, set, builds }: { r: Row; set: (fn: (r: Row) => void) => void; builds?: boolean }) {
+ *  and its condition when it has one (`from`: the row's table and whose list it is, for the
+ *  Conditions editor's "Just for"). */
+export function Extras({ r, set, builds, from }: { r: Row; set: (fn: (r: Row) => void) => void; builds?: boolean; from: { table: string; name: string } }) {
   const [min, max, top, word] = builds ? ["build_min", "build_max", 5875, "builds"] : ["patch_min", "patch_max", 10, "patches"];
   const limited = min in r && (int(r, min) !== 0 || int(r, max) !== top);
   const cond = int(r, "condition_id");
@@ -78,12 +80,17 @@ export function Extras({ r, set, builds }: { r: Row; set: (fn: (r: Row) => void)
       {limited && (
         <>
           <span className="weak">{word}</span>
-          <NumberBox width={builds ? 55 : 40} value={int(r, min)} min={0} max={top} onChange={(v) => set((x) => setInt(x, min, v))} />
+          <NumberBox value={int(r, min)} min={0} max={top} onChange={(v) => set((x) => setInt(x, min, v))} />
           –
-          <NumberBox width={builds ? 55 : 40} value={int(r, max)} min={0} max={top} onChange={(v) => set((x) => setInt(x, max, v))} />
+          <NumberBox value={int(r, max)} min={0} max={top} onChange={(v) => set((x) => setInt(x, max, v))} />
         </>
       )}
-      {cond !== 0 && <span className="weak">condition {cond}</span>}
+      {cond !== 0 && (
+        <>
+          <span className="weak">only if</span>
+          <ConditionBox value={cond} from={conditionFrom(from.table, r, "condition_id", from.name)} onChange={(v) => set((x) => setInt(x, "condition_id", v))} />
+        </>
+      )}
     </span>
   );
 }
@@ -203,7 +210,7 @@ function LootRows(p: {
   const cells = rs.map((r, i): ReactNode[] => {
     const chance = float(r, "ChanceOrQuestChance");
     const group = (
-      <NumberBox width={48} value={int(r, "groupid")} min={0} max={255} onChange={(v) => setRow(i, (x) => setInt(x, "groupid", v))} />
+      <NumberBox value={int(r, "groupid")} min={0} max={255} onChange={(v) => setRow(i, (x) => setInt(x, "groupid", v))} />
     );
     if (isRef(r)) {
       const rid = -int(r, "mincountOrRef");
@@ -223,13 +230,13 @@ function LootRows(p: {
           </span>
         </span>,
         <span className="row" key="c">
-          <NumberBox width={60} decimal value={Math.abs(chance)} min={0} max={100} onChange={(v) => setRow(i, (x) => setFloat(x, "ChanceOrQuestChance", v))} />
+          <NumberBox decimal value={Math.abs(chance)} min={0} max={100} onChange={(v) => setRow(i, (x) => setFloat(x, "ChanceOrQuestChance", v))} />
           <span>%</span>
         </span>,
         <span key="q" />,
         <span className="row" key="n">
           ×
-          <NumberBox width={48} value={int(r, "maxcount")} min={1} max={255} onChange={(v) => setRow(i, (x) => setInt(x, "maxcount", v))} />
+          <NumberBox value={int(r, "maxcount")} min={1} max={255} onChange={(v) => setRow(i, (x) => setInt(x, "maxcount", v))} />
         </span>,
         group,
       ];
@@ -256,17 +263,16 @@ function LootRows(p: {
             }}
           />
         </span>
-        <Extras r={r} set={(fn) => void setRow(i, fn)} />
+        <Extras r={r} set={(fn) => void setRow(i, fn)} from={{ table: t, name: h.name }} />
       </span>,
       <span className="row" key="c">
-        <NumberBox width={60} decimal value={Math.abs(chance)} min={0} max={100} onChange={(v) => setRow(i, (x) => setChance(x, v))} />
+        <NumberBox decimal value={Math.abs(chance)} min={0} max={100} onChange={(v) => setRow(i, (x) => setChance(x, v))} />
         <span>%</span>
         <Suggest item={item} rank={p.rank} grouped={grouped} onPick={(v) => void setRow(i, (x) => setChance(x, v))} />
       </span>,
       <Check key="q" value={quest} onChange={(on) => setRow(i, (x) => setFloat(x, "ChanceOrQuestChance", on ? -Math.abs(chance) : Math.abs(chance)))} />,
       <span className="row" key="n">
         <NumberBox
-          width={48}
           value={int(r, "mincountOrRef")}
           min={1}
           max={255}
@@ -278,7 +284,7 @@ function LootRows(p: {
           }
         />
         –
-        <NumberBox width={48} value={int(r, "maxcount")} min={Math.max(1, int(r, "mincountOrRef"))} max={255} onChange={(v) => setRow(i, (x) => setInt(x, "maxcount", v))} />
+        <NumberBox value={int(r, "maxcount")} min={Math.max(1, int(r, "mincountOrRef"))} max={255} onChange={(v) => setRow(i, (x) => setInt(x, "maxcount", v))} />
       </span>,
       group,
     ];

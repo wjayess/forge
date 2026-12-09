@@ -15,69 +15,115 @@ pub fn users(
     if id == 0 {
         return Ok(Vec::new());
     }
+    Ok(users_of(conn, world, patch, kind, Some(id))?.remove(&id).unwrap_or_default())
+}
+
+/// Who uses each list of a kind, by list id, read at once (what [`users`] says of one, for
+/// every list: a page naming many lists' users reads them in one go).
+pub fn users_by_list(
+    conn: &mut Conn,
+    world: &str,
+    patch: u32,
+    kind: &ListKind,
+) -> Result<HashMap<u32, Vec<User>>, HistoryError> {
+    users_of(conn, world, patch, kind, None)
+}
+
+/// Who uses the lists of a kind, by list id: list `only`'s, or every list's.
+fn users_of(
+    conn: &mut Conn,
+    world: &str,
+    patch: u32,
+    kind: &ListKind,
+    only: Option<u32>,
+) -> Result<HashMap<u32, Vec<User>>, HistoryError> {
+    let mut out: HashMap<u32, Vec<User>> = HashMap::new();
+    let wanted = |id: u32| only.is_none_or(|o| o == id);
     if kind.key == "reference" {
-        let mut out = Vec::new();
         for k in LOOT_KINDS {
             if !crate::records::sql::has_column(conn, world, k.table, "mincountOrRef")? {
                 continue;
             }
-            let ids: Vec<u32> = conn.exec(
+            let rows: Vec<(i64, u32)> = conn.exec(
                 format!(
-                    "SELECT DISTINCT `entry` FROM {}.{} WHERE `mincountOrRef` = ? ORDER BY `entry`",
+                    "SELECT DISTINCT -`mincountOrRef`, `entry` FROM {}.{} \
+                     WHERE `mincountOrRef` < 0 AND (? = 0 OR `mincountOrRef` = -?) ORDER BY `entry`",
                     q(world),
                     q(k.table)
                 ),
-                (-(id as i64),),
+                (only.unwrap_or(0), only.unwrap_or(0)),
             )?;
-            out.extend(ids.into_iter().map(|e| User::List(k.key, e)));
+            for (r, e) in rows {
+                out.entry(r as u32).or_default().push(User::List(k.key, e));
+            }
         }
         return Ok(out);
     }
     if kind.key == GO_LOOT.key {
         // Chests (type 3), fishing bobbers (17) and pools (25) naming it in data1.
-        return Ok(object_loot_users(conn, world, patch)?
-            .remove(&id)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(e, n)| User::Object(e, n))
-            .collect());
+        for (id, objects) in object_loot_users(conn, world, patch)? {
+            if wanted(id) {
+                out.insert(id, objects.into_iter().map(|(e, n)| User::Object(e, n)).collect());
+            }
+        }
+        return Ok(out);
     }
     if kind.for_items() {
         // Contents: the item with that entry; a disenchant table: items naming it.
         let column = if kind.key == ITEM_LOOT.key { "entry" } else { "disenchant_id" };
-        return Ok(item_users(conn, world, patch, column)?
-            .remove(&id)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(e, n)| User::Item(e, n))
-            .collect());
+        for (id, items) in item_users(conn, world, patch, column)? {
+            if wanted(id) {
+                out.insert(id, items.into_iter().map(|(e, n)| User::Item(e, n)).collect());
+            }
+        }
+        return Ok(out);
     }
     let column = kind.column.unwrap_or("entry");
-    let mut out: Vec<User> = crate::records::creatures::users_of(conn, world, patch, column, id, 0)?
-        .into_iter()
-        .map(|(e, n)| User::Creature(e, n))
-        .collect();
+    // Creatures with a row of any patch naming it, called by the row the server uses.
+    let rows: Vec<(u32, u32, Option<String>)> = conn.exec(
+        format!(
+            "SELECT t.`entry`, t.{c}, (SELECT n.`name` FROM {w}.`creature_template` n \
+                WHERE n.`entry` = t.`entry` AND n.`patch` <= ? ORDER BY n.`patch` DESC LIMIT 1) \
+             FROM {w}.`creature_template` t WHERE t.{c} > 0 AND (? = 0 OR t.{c} = ?) \
+             GROUP BY t.`entry`, t.{c} ORDER BY t.`entry`",
+            w = q(world),
+            c = q(column)
+        ),
+        (patch, only.unwrap_or(0), only.unwrap_or(0)),
+    )?;
+    for (e, id, n) in rows {
+        out.entry(id).or_default().push(User::Creature(e, n.unwrap_or_default()));
+    }
     if kind.layout == Layout::Gossip {
         // Gameobjects showing it: quest givers (type 2, data3) and goobers (type 10, data19).
         if crate::records::sql::has_column(conn, world, "gameobject_template", "data19")? {
-            let rows: Vec<(u32, Option<String>)> = conn.exec(
+            let rows: Vec<(u32, u32, Option<String>)> = conn.exec(
                 format!(
-                    "SELECT `entry`, MAX(`name`) FROM {}.`gameobject_template` WHERE                      (`type` = 2 AND `data3` = ?) OR (`type` = 10 AND `data19` = ?)                      GROUP BY `entry` ORDER BY `entry`",
+                    "SELECT `entry`, IF(`type` = 2, `data3`, `data19`) AS m, MAX(`name`) \
+                     FROM {}.`gameobject_template` \
+                     WHERE ((`type` = 2 AND `data3` > 0) OR (`type` = 10 AND `data19` > 0)) \
+                     GROUP BY `entry`, m HAVING ? = 0 OR m = ? ORDER BY `entry`",
                     q(world)
                 ),
-                (id, id),
+                (only.unwrap_or(0), only.unwrap_or(0)),
             )?;
-            out.extend(rows.into_iter().map(|(e, n)| User::Object(e, n.unwrap_or_default())));
+            for (e, id, n) in rows {
+                out.entry(id).or_default().push(User::Object(e, n.unwrap_or_default()));
+            }
         }
         // Menus whose options open it.
-        let menus: Vec<u32> = conn.exec(
+        let menus: Vec<(u32, u32)> = conn.exec(
             format!(
-                "SELECT DISTINCT `menu_id` FROM {}.`gossip_menu_option` WHERE `option_id` = 1                  AND `action_menu_id` = ? AND `menu_id` <> ? ORDER BY `menu_id`",
+                "SELECT DISTINCT `action_menu_id`, `menu_id` FROM {}.`gossip_menu_option` \
+                 WHERE `option_id` = 1 AND `action_menu_id` > 0 AND `menu_id` <> `action_menu_id` \
+                 AND (? = 0 OR `action_menu_id` = ?) ORDER BY `menu_id`",
                 q(world)
             ),
-            (id, id),
+            (only.unwrap_or(0), only.unwrap_or(0)),
         )?;
-        out.extend(menus.into_iter().map(|m| User::List(GOSSIP.key, m)));
+        for (id, m) in menus {
+            out.entry(id).or_default().push(User::List(GOSSIP.key, m));
+        }
     }
     Ok(out)
 }

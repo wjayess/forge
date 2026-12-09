@@ -4,9 +4,11 @@
 
 import { ReactNode } from "react";
 import { int, setInt, text } from "../../data/record";
+import { ConditionBox, conditionFrom } from "../../editor/condition";
 import type { FieldSpec, RowCtx, SectionSpec } from "../../editor/spec";
 import { Copy } from "../../kit/basics";
-import { Check, IdBox, NumberBox } from "../../kit/boxes";
+import type { DbcNames } from "../../data/names";
+import { Check, IdBox, Lookup, NumberBox } from "../../kit/boxes";
 import { GossipBox } from "../../lists/gossip";
 import { LockBox } from "../../lists/lock";
 import { PAGES_HELP, PagesBox } from "../../lists/pages";
@@ -20,6 +22,20 @@ const OWN_BOX = new Set(["loot", "gossip", "lock", "page", "event"]);
 const EVENT_SCRIPTS = "event_scripts";
 const I32: [number, number] = [-2147483648, 2147483647];
 const U31: [number, number] = [0, 2147483647];
+
+/** The client table a setting of these kinds names an id of. */
+function dbcOf(dbc: DbcNames, kind: string): Lookup {
+  const of: Record<string, keyof DbcNames> = {
+    map: "maps",
+    zone: "zones",
+    spell_focus: "spellFocus",
+    language: "languages",
+    page_look: "pageLooks",
+    auction_house: "auctionHouses",
+    taxi_path: "taxiPaths",
+  };
+  return dbc[of[kind]] as Lookup;
+}
 
 /** One of a type's settings, drawn by its kind. */
 function setting([k, label, kind, help, rare]: TypeField, st: State, n: Names): FieldSpec<Extra> {
@@ -38,6 +54,16 @@ function setting([k, label, kind, help, rare]: TypeField, st: State, n: Names): 
         return <IdBox value={v} lookup={n.objects} onChange={set} />;
       case "creature":
         return <IdBox value={v} lookup={st.creatures} onChange={set} />;
+      case "map":
+      case "zone":
+      case "spell_focus":
+      case "language":
+      case "page_look":
+      case "auction_house":
+      case "taxi_path":
+        return <IdBox value={v} lookup={dbcOf(st.dbc, kind)} onChange={set} />;
+      case "condition":
+        return <ConditionBox value={v} from={conditionFrom(T, c.row, col, text(c.row, "name") || `object ${c.loaded.id}`)} onChange={set} />;
       case "autoclose":
         // Stored as seconds × 0x10000.
         return (

@@ -81,7 +81,7 @@ function firstStarter(c: C, all: All): { text: string; go: ["creature" | "gameob
 
 export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
   const all: All = { n, st };
-  const emotes = options([[0, "None"], ...st.dbc.emotes]);
+  const emotes = options([[0, "None"], ...st.dbc.emotes.all]);
   return {
     title: "Quest editor",
     noun: "quest",
@@ -103,7 +103,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                 help: 'The quest\'s level (sets its colour in the log and its XP) and, after "from level", the lowest level that can take it. A quest level of -1 means always the player\'s own level.',
                 draw: (c) => (
                   <span className="row">
-                    <Num c={c} col="QuestLevel" width={60} /> from level <Num c={c} col="MinLevel" width={60} />
+                    <Num c={c} col="QuestLevel" /> from level <Num c={c} col="MinLevel" />
                   </span>
                 ),
               },
@@ -192,7 +192,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                 help: "An item put in the player's bags when they take the quest (a letter, a tool), and how many. Taken back if they abandon it.",
                 draw: (c) => (
                   <span className="row">
-                    <Id c={c} col="SrcItemId" lookup={st.items} />×<Num c={c} col="SrcItemCount" width={60} />
+                    <Id c={c} col="SrcItemId" lookup={st.items} />×<Num c={c} col="SrcItemCount" />
                   </span>
                 ),
               },
@@ -277,19 +277,19 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
               { kind: "custom", label: "XP", help: "The XP for turning it in, Blizzard's amount for its importance (General) at its level. Unusual = not one of Blizzard's steps, kept as it is. The raw number is in Advanced.", draw: (c) => <Xp c={c} n={n} /> },
               {
                 kind: "custom",
-                label: "Instead of XP at level 60",
-                help: "Paid only to a level 60 player, in place of the XP they can't earn (patch 1.10). Follows the importance (General); Unusual = not Blizzard's amount for it. The raw number is in Advanced.",
+                label: "Level 60 money",
+                help: "Money paid only to a level 60 player, in place of the XP they can't earn (patch 1.10). It is Blizzard's amount for the quest's importance (General) at its level, which 94% of Blizzard's quests have exactly, so it isn't typed here. Unusual = another amount, kept as it is; the raw number is in Advanced.",
                 draw: (c) => <MaxLevelMoney c={c} n={n} />,
               },
               {
                 kind: "custom",
                 label: "Money",
-                help: "Money for turning it in, as a multiple of what Blizzard's quests of this level usually gave. Unusual = not one of the choices, kept until you pick one. Hover the box for how often Blizzard gave money for quests like this.",
+                help: "Money for turning it in. Suggest puts in what Blizzard's quests of this level usually gave when they gave money; its hover says how often quests like this one did. An amount on one of Blizzard's usual multiples (½×, 1×, 2×, 3×) follows when the quest's level changes.",
                 draw: (c) => <RewardMoney c={c} n={n} />,
               },
               { kind: "id", col: "RewSpell", label: "Spell taught", help: "A spell taught when it's turned in.", lookup: st.dbc.spells },
               { kind: "id", col: "RewSpellCast", rare: true, label: "Spell cast on the player", help: "A spell cast on the player when it's turned in (a buff, a teleport).", lookup: st.dbc.spells },
-              { kind: "int", col: "RewMailTemplateId", rare: true, label: "Mail template", help: "A mail template sent to the player after turning it in; 0 = none." },
+              { kind: "id", col: "RewMailTemplateId", lookup: st.dbc.mails, rare: true, label: "Mail template", help: "A mail sent to the player after turning it in (MailTemplate.dbc), named by its subject; 0 = none." },
               { kind: "int", col: "RewMailDelaySecs", rare: true, label: "Mail sent after", help: "Seconds after turning it in before that mail arrives.", note: () => "s" },
               {
                 kind: "custom",
@@ -313,7 +313,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                     c={rc}
                     cells={(k) => [
                       <IdBox key="f" value={int(r, `RewRepFaction${k}`)} lookup={st.dbc.factions} onChange={(v) => setRow(c, (x) => setInt(x, `RewRepFaction${k}`, v))} />,
-                      <Num key="v" c={c} col={`RewRepValue${k}`} width={80} />,
+                      <Num key="v" c={c} col={`RewRepValue${k}`} />,
                     ]}
                   />
                 </>
@@ -336,13 +336,13 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                 kind: "custom",
                 rare: true,
                 label: "Map point",
-                help: "A point of interest for the quest: map id, x and y, and an option; 0 = none.",
+                help: "A point of interest for the quest: the map, x and y, and an option; no map = none.",
                 draw: (c) => (
                   <span className="row wrap">
-                    map <Num c={c} col="PointMapId" width={60} />x
-                    <NumberBox decimal width={80} value={float(c.row, "PointX")} onChange={(v) => c.setRow((r) => setFloat(r, "PointX", v))} />y
-                    <NumberBox decimal width={80} value={float(c.row, "PointY")} onChange={(v) => c.setRow((r) => setFloat(r, "PointY", v))} />
-                    option <Num c={c} col="PointOpt" width={50} />
+                    <IdBox value={int(c.row, "PointMapId")} lookup={st.dbc.maps} max={range(c, "PointMapId")[1]} onChange={(v) => c.setRow((r) => setInt(r, "PointMapId", v))} />x
+                    <NumberBox decimal value={float(c.row, "PointX")} onChange={(v) => c.setRow((r) => setFloat(r, "PointX", v))} />y
+                    <NumberBox decimal value={float(c.row, "PointY")} onChange={(v) => c.setRow((r) => setFloat(r, "PointY", v))} />
+                    option <Num c={c} col="PointOpt" />
                   </span>
                 ),
               },
@@ -353,7 +353,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
               const r = rc.row;
               const emoteCells = (s: Slots) => (k: number) => [
                 <Choice key="e" value={int(r, `${s.cols[0]}${k}`)} options={emotes} onChange={(v) => setRow(c, (x) => setInt(x, `${s.cols[0]}${k}`, v))} />,
-                <Num key="d" c={c} col={`${s.cols[1]}${k}`} width={70} />,
+                <Num key="d" c={c} col={`${s.cols[1]}${k}`} />,
               ];
               return (
                 <>
@@ -366,13 +366,13 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                     title="Only during game events"
                     help="The quest can be taken only while one of these game events runs (holidays, fairs); none = always."
                     columns={[
-                      { heading: "Event", help: "A game_event id.", fill: true },
+                      { heading: "Event", help: "A game event (game_event).", fill: true },
                       { heading: "From patch", help: "The first patch (0–10) the link applies from." },
                     ]}
                     fresh={{ quest: c.loaded.id, event: 0 }}
                     cells={(e, set) => [
-                      <NumberBox key="e" value={int(e, "event")} min={0} max={65535} onChange={(v) => set((x) => setInt(x, "event", v))} />,
-                      <NumberBox key="p" width={50} value={int(e, "patch_min")} min={0} max={10} onChange={(v) => set((x) => setInt(x, "patch_min", v))} />,
+                      <IdBox key="e" value={int(e, "event")} lookup={st.world.events} max={65535} onChange={(v) => set((x) => setInt(x, "event", v))} />,
+                      <NumberBox key="p" value={int(e, "patch_min")} min={0} max={10} onChange={(v) => set((x) => setInt(x, "patch_min", v))} />,
                     ]}
                   />
                 </>

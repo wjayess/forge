@@ -2,19 +2,30 @@
 // controls, striped rows and + / - in its footer. A row is picked by a click on it off any
 // field (Shift+click picks every row from the last picked, Ctrl/⌘+click adds or drops one), or
 // at once by typing in one of its fields; only the list box in focus has picked rows. ↑ / ↓
-// move the pick and Delete / ⌫ removes the picked rows (kit/keyboard). A box may have a side
+// move the pick (round to the other end past the last or first row) and Delete / ⌫ removes
+// the picked rows (kit/keyboard); the row that takes a removed row's place is picked then,
+// else the row above. A box may have a side
 // panel beside its rows (`aside`: the script box's inspector of the step marked), inside the
 // frame, so a click in it keeps the box's focus; it goes under the rows when the box is narrow.
+// Its rows grow it up to a height (`--lb-most` in kit.css), then scroll inside it (headings
+// kept on top): the rows fade out at an edge with more past it, and the footer says how many
+// ("8 more below ⏷"). The wheel over the rows scrolls them, and the window behind once they
+// are at their end.
 
-import { MouseEvent, PointerEvent, ReactNode, useEffect, useRef, useState } from "react";
-import { Help, Popover } from "./basics";
-import { boxKeys, claimArrows, claimDelete, focusedBox } from "./keyboard";
+import { MouseEvent, PointerEvent, ReactNode, RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Named, Popover } from "./basics";
+import { boxKeys, claimArrows, claimDelete, focusedBox, lineAfter } from "./keyboard";
 
-/** A column: its heading and ?; `fill` takes the room left (one per box); `most` = the widest
- *  it grows (px) before its content wraps (tags that pile up), else as wide as its widest cell. */
-export type Col = { heading: string; help?: string; fill?: boolean; most?: number };
+/** A column: its heading and ?; `fill` takes the room left (several share it evenly), never
+ *  under `least` px, so what's in it stays readable when the other columns are wide; `most` =
+ *  the widest it grows (px) before its content wraps (tags that pile up), else as wide as its
+ *  widest cell. */
+export type Col = { heading: string; help?: string; fill?: boolean; least?: number; most?: number };
 
-const track = (c: Col) => (c.fill ? "minmax(60px, 1fr)" : c.most ? `fit-content(${c.most}px)` : "max-content");
+/** The least a fill column is, unless it says (`least`). */
+const FILL_LEAST = 120;
+
+const track = (c: Col) => (c.fill ? `minmax(${c.least ?? FILL_LEAST}px, 1fr)` : c.most ? `fit-content(${c.most}px)` : "max-content");
 
 /** A click on something in a row that does its own thing (a box, a button, a dropdown, a ?)
  *  doesn't pick the row; anywhere else on the row does. A click that only reaches the row
@@ -90,9 +101,15 @@ export function ListBox(props: {
     if (ok) pick(i, e);
   };
   // Delete / ⌫ (outside a typing box) removes the picked rows, as -; the list picked in last.
+  // The row that moves into the first removed row's place is picked next; with none after
+  // it, the row above (`at` drops a pick past the rows that are left).
   const remove = () => {
-    if (at.length) props.onRemove?.([...at].sort((x, y) => y - x));
-    setPicked([]);
+    if (!at.length) return;
+    props.onRemove?.([...at].sort((x, y) => y - x));
+    const left = props.rows.length - at.length;
+    const next = Math.min(Math.min(...at), left - 1);
+    cursor.current = anchor.current = Math.max(0, next);
+    setPicked(next < 0 ? [] : [next]);
   };
   const removeRef = useRef(remove);
   removeRef.current = remove;
@@ -108,7 +125,8 @@ export function ListBox(props: {
     // Nothing picked yet: the first arrow picks the row it starts from (the first, or the one
     // last clicked).
     const from = Math.min(cursor.current, n - 1);
-    const next = at.length === 0 ? from : Math.max(0, Math.min(n - 1, from + (down ? 1 : -1)));
+    // Past the last or first row: round to the other end (a Shift pick stops there).
+    const next = at.length === 0 ? from : shift ? Math.max(0, Math.min(n - 1, from + (down ? 1 : -1))) : lineAfter(n, from, down);
     cursor.current = next;
     if (shift) {
       const [a, b] = [Math.min(anchor.current, next), Math.max(anchor.current, next)];
@@ -117,7 +135,7 @@ export function ListBox(props: {
       anchor.current = next;
       setPicked(add ? (at.includes(next) ? at : [...at, next]) : [next]);
     }
-    setTimeout(() => grid.current?.querySelectorAll(".lb-tr")[next]?.scrollIntoView({ block: "nearest" }), 0);
+    setTimeout(() => showRow(grid.current, next), 0);
   };
   const arrowRef = useRef(arrow);
   arrowRef.current = arrow;
@@ -140,22 +158,25 @@ export function ListBox(props: {
     return () => void boxKeys.delete(el);
   }, []);
   const cols = `max-content ${props.columns.map(track).join(" ")}`;
+  const edges = useEdges(grid, props.rows.length > 0);
+  const more = edges.below ? `${edges.below} more below ⏷` : edges.above ? `${edges.above} more above ⏶` : "";
   return (
     <div className="listbox" ref={root} data-field={props.title}>
       <div className="lb-head">
-        <span className="strong">{props.title}</span>
-        {props.help && <Help text={props.help} />}
+        <span className="strong">
+          <Named name={props.title} help={props.help} />
+        </span>
         <span className="grow" />
         {props.header}
       </div>
       {props.rows.length > 0 && (
         <Beside aside={props.aside}>
-        <div className="lb-grid" ref={grid} style={{ gridTemplateColumns: cols }}>
+        <div className="lb-rows">
+        <div className={"lb-grid" + (edges.scrolls ? " lb-scrolls" : "")} ref={grid} style={{ gridTemplateColumns: cols }}>
           <span />
           {props.columns.map((c, j) => (
             <span key={c.heading} className={"lb-th" + (j === props.columns.length - 1 ? " last" : "")}>
-              {c.heading}
-              {c.help && <Help text={c.help} />}
+              <Named name={c.heading} help={c.help} />
             </span>
           ))}
           {props.rows.map((cells, i) => (
@@ -172,19 +193,23 @@ export function ListBox(props: {
                 {i + 1}
               </button>
               {cells.map((c, j) => (
-                <span key={j} className="lb-td" onPointerDown={press(i)} onClick={clicked(i)}>
+                <span key={j} className={"lb-td" + (props.columns[j]?.fill ? " lb-fill" : "")} onPointerDown={press(i)} onClick={clicked(i)}>
                   {c}
                 </span>
               ))}
             </div>
           ))}
         </div>
+        {edges.above > 0 && <div className="lb-fade top" style={{ top: edges.head }} />}
+        {edges.below > 0 && <div className="lb-fade bottom" />}
+        </div>
         </Beside>
       )}
       {props.rows.length === 0 && <div className="weak lb-empty">{props.empty ?? "Nothing yet"}</div>}
       {props.note && <div className="lb-note">{props.note}</div>}
-      {(props.onAdd || props.addMenu || props.onRemove) && (
+      {(props.onAdd || props.addMenu || props.onRemove || more) && (
         <div className="lb-foot">
+          {more && <span className="weak lb-more">{more}</span>}
           {(props.onAdd || props.addMenu) && (
             <button
               ref={plus}
@@ -215,6 +240,21 @@ export function ListBox(props: {
   );
 }
 
+/** Scroll row `i` of `grid` into view: inside the box (clear of the headings, which stay on
+ *  top) and in the window around it. A row is its cells (`display: contents`, no box of its
+ *  own), so its number button stands for it. */
+function showRow(grid: HTMLElement | null, i: number) {
+  const n = grid?.querySelectorAll<HTMLElement>(":scope > .lb-tr > .lb-n")[i];
+  if (!grid || !n) return;
+  const cells = [...n.parentElement!.children].map((c) => c.getBoundingClientRect());
+  const head = grid.querySelector<HTMLElement>(".lb-th")?.offsetHeight ?? 0;
+  const box = grid.getBoundingClientRect();
+  const [top, bottom] = [Math.min(...cells.map((c) => c.top)), Math.max(...cells.map((c) => c.bottom))];
+  if (top < box.top + head) grid.scrollTop -= box.top + head - top;
+  else if (bottom > box.top + grid.clientHeight) grid.scrollTop += bottom - (box.top + grid.clientHeight);
+  n.scrollIntoView({ block: "nearest" });
+}
+
 /** The rows, and `aside` beside them when there is one. */
 function Beside(p: { aside?: ReactNode; children: ReactNode }) {
   if (!p.aside) return <>{p.children}</>;
@@ -240,4 +280,44 @@ function nextPick(at: number[], i: number, e: MouseEvent, anchor: { current: num
   anchor.current = i;
   if (e.metaKey || e.ctrlKey) return at.includes(i) ? at.filter((x) => x !== i) : [...at, i];
   return [i];
+}
+
+/** Whether `grid`'s rows scroll, how many rows are out of sight above and below (cut ones
+ *  count), and how tall its headings are (the top fade sits under them). Kept current as it
+ *  scrolls, resizes or is drawn again; `shown`: the box has rows (and so a grid). */
+function useEdges(grid: RefObject<HTMLDivElement | null>, shown: boolean) {
+  const [edges, setEdges] = useState({ scrolls: false, above: 0, below: 0, head: 0 });
+  const measure = useRef(() => {});
+  measure.current = () => {
+    const el = grid.current;
+    let next = { scrolls: false, above: 0, below: 0, head: 0 };
+    if (el && el.scrollHeight > el.clientHeight + 1) {
+      const box = el.getBoundingClientRect();
+      const head = el.querySelector<HTMLElement>(".lb-th")?.offsetHeight ?? 0;
+      const [top, bottom] = [box.top + head, box.top + el.clientHeight];
+      // A row is its cells (`display: contents`): its number button spans it.
+      const rows = [...el.querySelectorAll<HTMLElement>(":scope > .lb-tr > .lb-n")].map((n) => n.getBoundingClientRect());
+      next = {
+        scrolls: true,
+        above: rows.filter((r) => r.top < top - 1).length,
+        below: rows.filter((r) => r.bottom > bottom + 1).length,
+        head,
+      };
+    }
+    setEdges((e) => (e.scrolls === next.scrolls && e.above === next.above && e.below === next.below && e.head === next.head ? e : next));
+  };
+  useLayoutEffect(() => measure.current());
+  useEffect(() => {
+    const el = grid.current;
+    if (!el) return;
+    const again = () => measure.current();
+    el.addEventListener("scroll", again, { passive: true });
+    const sized = new ResizeObserver(again);
+    sized.observe(el);
+    return () => {
+      el.removeEventListener("scroll", again);
+      sized.disconnect();
+    };
+  }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  return edges;
 }

@@ -156,7 +156,7 @@ pub fn folder_setup(cfg: &ForgeConfig, data_dir: &Path, server: &ServerFiles, ro
         client_data: data_dir.to_path_buf(),
         server_data: cfg.server_data_dir(&server.mangosd, &server.conf),
         applied: cfg.applied_file(),
-        characters_db: conf.and_then(|c| c.characters_db.clone()).unwrap_or_else(|| "characters".into()),
+        characters_db: conf.and_then(|c| c.characters.as_ref()).map_or_else(|| "characters".into(), |d| d.name.clone()),
     }
 }
 

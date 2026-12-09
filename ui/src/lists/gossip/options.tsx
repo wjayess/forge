@@ -3,24 +3,28 @@
 
 import { ReactNode, useState } from "react";
 import { int, RecordData, Row, rows, rowsMut, setInt, setText, text } from "../../data/record";
+import { ConditionBox, conditionFrom } from "../../editor/condition";
 import { Help } from "../../kit/basics";
-import { Choice, NumberBox, Option, TextBox } from "../../kit/boxes";
+import { Choice, IdBox, Option, TextBox } from "../../kit/boxes";
 import { Col, ListBox } from "../../kit/listbox";
-import { Host } from "../attached";
+import { Host, useListLookup } from "../attached";
+import { TARGETS } from "../../data/targets";
 import { BROADCAST, btRow, copyBroadcast } from "../broadcast";
 import { ScriptBox, ScriptLink, useScriptsRead } from "../scripts";
-import { addOption, conditionText, dropIfUnused, Edit, elsewhere, GossipInfo, OPTION_LOCALES, OPTIONS, reserve, SCRIPTS } from "./shared";
+import { addOption, dropIfUnused, Edit, elsewhere, GossipInfo, OPTION_LOCALES, OPTIONS, reserve, SCRIPTS } from "./shared";
 
 const OPTION_COLUMNS: Col[] = [
   { heading: "Icon", help: "The small picture before the line (a speech bubble, a bag, a book …)." },
-  { heading: "Text", help: 'The line the player clicks. "text N" under it: its words are broadcast text N, edited in place.', fill: true },
+  { heading: "Text", help: 'The line the player clicks. "text N" under it: its words are broadcast text N, edited in place.', fill: true, least: 180 },
   {
     heading: "Does",
     help: 'What clicking it does: talk (then opens another menu, closes the window, or stays), or one of the services (vendor, trainer, flight master …). Picking one sets the service it needs and its usual icon. ⏵ opens the menu it leads to, here. "marks map point": puts a flag on the player\'s map (points_of_interest); "and does": its script (gossip_scripts), steps the server runs when it\'s clicked; ⏵ opens them under the options, + Script makes one.',
   },
   {
     heading: "Shown only if",
-    help: '"it\'s a …": the creature needs that service (Interactions › NPC flags) for the line to show. Condition: a conditions id that must hold too; 0 = none (conditions are edited elsewhere).',
+    help: '"it\'s a …": the creature needs that service (Interactions › NPC flags) for the line to show. Condition: a condition that must hold too (✏ opens it in the Conditions editor); 0 = none.',
+    fill: true,
+    least: 170,
   },
 ];
 
@@ -41,6 +45,7 @@ export function Options(p: { h: Host; d: RecordData; id: number; info: GossipInf
       const r = rowsMut(x, OPTIONS)[i];
       if (r) fn(r);
     });
+  const menus = useListLookup("gossip", TARGETS.gossipMenu, (m) => `Menu ${m.id}`);
   const icons: Option[] = info.icons.map(([value, label]) => ({ value, label }));
   const cells = list.map((r, i): ReactNode[] => {
     const b = Math.max(0, int(r, "option_broadcast_text"));
@@ -58,7 +63,7 @@ export function Options(p: { h: Host; d: RecordData; id: number; info: GossipInf
     const bt = b !== 0 ? btRow(d, b) : undefined;
     const n = b !== 0 ? elsewhere(d, info, b) : 0;
     return [
-      <Choice key="i" width={100} value={int(r, "option_icon")} options={icons} onChange={(v) => void setOpt(i, (x) => setInt(x, "option_icon", v))} />,
+      <Choice key="i" value={int(r, "option_icon")} options={icons} onChange={(v) => void setOpt(i, (x) => setInt(x, "option_icon", v))} />,
       <span className="col" key="t" style={{ alignItems: "stretch", flex: 1, minWidth: 0 }}>
         {b === 0 ? (
           <TextBox value={text(r, "option_text")} onChange={(v) => void setOpt(i, (x) => setText(x, "option_text", v))} />
@@ -121,7 +126,7 @@ export function Options(p: { h: Host; d: RecordData; id: number; info: GossipInf
         {kind === 1 && <Choice value={then} options={THEN} onChange={(v) => v !== then && void setOpt(i, (x) => setInt(x, "action_menu_id", [1, -1, 0][v]))} />}
         {kind === 1 && menu > 0 && (
           <span className="row">
-            <NumberBox value={menu} min={1} max={8_388_607} onChange={(v) => void setOpt(i, (x) => setInt(x, "action_menu_id", v))} />
+            <IdBox value={menu} lookup={menus} min={1} max={8_388_607} onChange={(v) => void setOpt(i, (x) => setInt(x, "action_menu_id", v))} />
             <button className="small" title={`Open menu ${menu} here (⏴ Back returns)`} onClick={() => p.open(menu)}>
               ⏵
             </button>
@@ -133,13 +138,10 @@ export function Options(p: { h: Host; d: RecordData; id: number; info: GossipInf
           <ScriptLink c={h.c} table={SCRIPTS} id={int(r, "action_script_id")} on={open === int(r, "id")} onToggle={() => setOpen(open === int(r, "id") ? null : int(r, "id"))} />
         </span>
       </span>,
-      <span className="col" key="s">
+      <span className="col" key="s" style={{ alignItems: "stretch", flex: 1, minWidth: 0 }}>
         {needs.length > 0 && <span className="weak">{`it's a ${needs.join(" or ")}`}</span>}
-        <span className="row">
-          condition
-          <NumberBox value={int(r, "condition_id")} min={0} max={16_777_215} onChange={(v) => void setOpt(i, (x) => setInt(x, "condition_id", v))} />
-        </span>
-        {conditionText(info, int(r, "condition_id"))}
+        <span className="weak">condition</span>
+        <ConditionBox value={int(r, "condition_id")} from={conditionFrom(OPTIONS, r, "condition_id", `${h.name}'s gossip option ${i + 1}`)} onChange={(v) => void setOpt(i, (x) => setInt(x, "condition_id", v))} />
       </span>,
     ];
   });

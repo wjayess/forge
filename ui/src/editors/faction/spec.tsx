@@ -61,7 +61,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
       const parent = int(factionRow(c) ?? {}, "team");
       return [
         ...(parent ? [{ text: `Part of ${n.nameOf(parent)}`, tab: "General" }] : []),
-        { text: place(c) >= 0 ? "In the reputation list" : "No reputation", tab: "Reputation" },
+        place(c) >= 0 ? { text: "In the reputation list", tab: "Reputation" } : { text: "No reputation", tab: "General" },
       ];
     },
 
@@ -86,7 +86,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
             fields: [
               { kind: "text", col: "name", label: "Name", help: "What players see: in the reputation list, and on a creature of it when it's looked at." },
               { kind: "id", col: "team", lookup: n.factions, label: "Part of", help: "The faction it's listed under in the reputation list (Alliance, Steamwheedle Cartel…), as a group heading. 0 = none: it's listed on its own." },
-              { kind: "custom", draw: inList, label: "In the reputation list", help: "Whether players have a standing with it, shown in their reputation list (Reputation says who starts at what). Off: creatures of it react only by their template (Templates), and killing them changes no standing." },
+              { kind: "custom", draw: inList, label: "In the reputation list", help: "Whether players have a standing with it, shown in their reputation list (the Reputation tab, shown while this is on, says who starts at what). Off: creatures of it react only by their template (Templates), and killing them changes no standing." },
               { kind: "int", col: "reputation_list_id", rare: true, label: "Place in the list", help: "Its place among the 64 a character keeps a standing for (each faction its own). −1 = none. Ticking \"In the reputation list\" takes the first free one." },
               { kind: "area", col: "description", label: "Description", help: "The text under its name when it's clicked in the reputation list." },
             ],
@@ -110,11 +110,12 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
       },
       {
         name: "Reputation",
+        // Only a faction players have a standing with: nobody's standing starts anywhere else.
+        when: (c) => place(c) >= 0,
         sections: [
           {
             title: "Reputation",
             help: "Where each new character's standing with it starts.",
-            before: (c) => (place(c) < 0 ? <div className="amber">It has no place in the reputation list (General): nobody has a standing with it, so these aren't read.</div> : null),
             after: (c) => {
               const ref = factionRef(c);
               return ref ? <StartsBox rc={rowCtx(c, ref)} /> : null;

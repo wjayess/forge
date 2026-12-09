@@ -31,6 +31,8 @@ use super::{WebMsgs, WebOut};
 pub struct Model {
     /// Changes whenever the model or its look does.
     pub sig: u64,
+    /// What is shown (the record and the display picked for it): another one recenters the view.
+    pub who: u64,
     /// The model and its display's own scale; `None` = nothing to show ("No model to show").
     pub model: Option<(benilla_formats::CreatureModel, f32)>,
 }
@@ -38,6 +40,10 @@ pub struct Model {
 /// Frames the model has been drawn before its picture is read (the frame it stands, and one
 /// for the renderer, which runs a frame behind): never a picture of what stood there before.
 const DRAWN_FRAMES: u32 = 2;
+/// Frames a changed look may keep the last picture while it is put together (about 0.5 s);
+/// past that the view says it is loading, so a model that never stands never leaves the
+/// last one up as if it were this one.
+const KEEP_FRAMES: u32 = 30;
 /// Frames without the page asking before forge stops reading pictures back.
 const QUIET_FRAMES: u32 = 30;
 /// Bytes before the pixels in a picture sent to the page: width, height, sequence (each a
@@ -124,6 +130,8 @@ pub struct WebPreview {
     drawn: bool,
     /// Frames it has been drawn.
     drawn_frames: u32,
+    /// Frames the last picture has been kept while a changed look is put together.
+    kept_frames: u32,
     /// Frames since the page last asked for a picture.
     quiet: u32,
 }
@@ -157,8 +165,7 @@ pub fn drive(
                     let side = web.view.map_or(300.0, |(_, side)| side.max(1.0));
                     preview.pan_by(Vec2::new(dx, dy) / side);
                 } else {
-                    preview.spin = false;
-                    preview.yaw += dx * 0.01;
+                    preview.turn_by(dx * 0.01);
                     preview.tilt_by(dy * 0.01);
                 }
             }
@@ -172,15 +179,16 @@ pub fn drive(
     let mut status = "off";
     if let (Some(model), Some((px, _))) = (&web.model, web.view) {
         let sig = model.sig;
-        let s = preview.show(sig, px, || {
+        let s = preview.show(sig, model.who, px, || {
             model.model.clone().map(|(model, display_scale)| PreviewWant { sig, model, display_scale })
         });
         // While a changed look is put together the last picture stays (the preview's camera
         // rests until the new model stands), so the model changes in place instead of
         // blinking away and back.
+        web.kept_frames = if matches!(s, PreviewStatus::Loading) { web.kept_frames.saturating_add(1) } else { 0 };
         web.drawn = match s {
             PreviewStatus::Ready => true,
-            PreviewStatus::Loading => web.drawn,
+            PreviewStatus::Loading => web.drawn && web.kept_frames <= KEEP_FRAMES,
             PreviewStatus::NoModel => false,
         };
         web.drawn_frames = if web.drawn { web.drawn_frames.saturating_add(1) } else { 0 };
@@ -192,6 +200,7 @@ pub fn drive(
     } else {
         web.drawn = false;
         web.drawn_frames = 0;
+        web.kept_frames = 0;
     }
     let now = json!({"status": status, "spin": preview.spin, "moved": preview.moved()}).to_string();
     if web.sent.as_deref() != Some(&now) {
