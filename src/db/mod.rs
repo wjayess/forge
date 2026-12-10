@@ -67,7 +67,7 @@ mod spawn_rows;
 mod worker;
 
 pub use kind::{Added, Deleted, RecordKind, Records, Saved};
-pub use kinds::{Attachments, Condition, Creature, CreatureSave, Display, Faction, GameObject, Item, NewDisplay, NewScript, Quest, QuestSave, Script};
+pub use kinds::{Attachments, Condition, Creature, CreatureSave, Display, Enchant, Faction, GameObject, Item, ItemSet, NewDisplay, NewScript, Quest, QuestSave, Script, Spell, Suffix};
 pub use outside::{OutsideState, UpdatesState};
 pub use session::Session;
 pub use spawn_rows::{Entrance, EquipItem, FoundSpawn, Spawn, SpawnCounts, SpawnHit, TemplateEntry};
@@ -120,6 +120,18 @@ pub enum DbEvent {
     /// The faction tables changed (a save, undo, redo, the changes folder read again): the
     /// world's reactions and the faction names are read again from the client.
     FactionsChanged,
+    /// The item set table changed (a save, undo, redo, the changes folder read again): the set
+    /// names and the item tooltip's sets are read again from the client.
+    ItemSetsChanged,
+    /// The random suffix table changed (a save, undo, redo, the changes folder read again):
+    /// the suffixes' names are read again from the client.
+    SuffixesChanged,
+    /// The enchantment table changed (a save, undo, redo, the changes folder read again): the
+    /// enchantments' names, and the suffixes' made of them, are read again from the client.
+    EnchantsChanged,
+    /// The spell table changed (a save, undo, redo, the changes folder read again): the
+    /// spells' names and descriptions are read again from the client.
+    SpellsChanged,
     /// This session's changes, newest first.
     History(Vec<EntrySummary>),
     /// The world changed: these spawns are gone, these are as given now (any map), or
@@ -225,6 +237,14 @@ pub struct Db {
     pub displays_gen: u64,
     /// Counts changes to the faction tables ([`DbEvent::FactionsChanged`]).
     pub factions_gen: u64,
+    /// Counts changes to the item set table ([`DbEvent::ItemSetsChanged`]).
+    pub item_sets_gen: u64,
+    /// Counts changes to the random suffix table ([`DbEvent::SuffixesChanged`]).
+    pub suffixes_gen: u64,
+    /// Counts changes to the enchantment table ([`DbEvent::EnchantsChanged`]).
+    pub enchants_gen: u64,
+    /// Counts changes to the spell table ([`DbEvent::SpellsChanged`]).
+    pub spells_gen: u64,
 
     // The editors.
     /// What the worker last said about each kind of record ([`Db::answers`]).
@@ -290,6 +310,10 @@ impl Db {
             spawns_found: None,
             displays_gen: 0,
             factions_gen: 0,
+            item_sets_gen: 0,
+            suffixes_gen: 0,
+            enchants_gen: 0,
+            spells_gen: 0,
             records: kinds::all(),
             attached: Vec::new(),
             list_index: HashMap::new(),
@@ -603,6 +627,10 @@ fn drain_events(
             DbEvent::SpawnsFound(seq, found) => db.spawns_found = Some((seq, found)),
             DbEvent::DisplaysChanged => db.displays_gen += 1,
             DbEvent::FactionsChanged => db.factions_gen += 1,
+            DbEvent::ItemSetsChanged => db.item_sets_gen += 1,
+            DbEvent::SuffixesChanged => db.suffixes_gen += 1,
+            DbEvent::EnchantsChanged => db.enchants_gen += 1,
+            DbEvent::SpellsChanged => db.spells_gen += 1,
             DbEvent::History(list) => {
                 // Something was made, undone or made again since the list was last sent.
                 let stands = |l: &[EntrySummary]| l.iter().map(|e| (e.id, e.applied)).collect::<Vec<_>>();

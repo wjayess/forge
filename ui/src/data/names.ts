@@ -15,6 +15,11 @@ type Pairs = [number, string][];
  *  name]; data/targets.ts). */
 const DBC = {
   spells: TARGETS.spell,
+  castTimes: TARGETS.castTime,
+  durations: TARGETS.duration,
+  ranges: TARGETS.range,
+  radii: TARGETS.radius,
+  spellIcons: TARGETS.spellIcon,
   factions: TARGETS.faction,
   skills: TARGETS.skill,
   zones: TARGETS.area,
@@ -26,6 +31,8 @@ const DBC = {
   taxiPaths: TARGETS.taxiPath,
   mails: TARGETS.mail,
   suffixes: TARGETS.suffix,
+  enchants: TARGETS.enchant,
+  glows: TARGETS.glow,
   petSpells: TARGETS.petSpells,
   bloods: TARGETS.blood,
   spellFocus: TARGETS.spellFocus,
@@ -87,6 +94,12 @@ export function useItemNames(): Lookup {
   return useMemo(() => new Lookup(t ?? [], TARGETS.item), [t]);
 }
 
+/** Every gameobject's name. */
+export function useObjectNames(): Lookup {
+  const t = useTopic<Pairs>("names.objects");
+  return useMemo(() => new Lookup(t ?? [], TARGETS.gameobject), [t]);
+}
+
 /** Every gameobject model as "Chest02 · Battered Chest". */
 export function useGoDisplayNames(): Lookup {
   const t = useTopic<Pairs>("names.go_displays");
@@ -137,27 +150,17 @@ export type WorldNames = {
   events: Lookup;
   /** Area triggers (`areatrigger_template`): "Stormwind - Visitor's Center". */
   triggers: Lookup;
-  /** Random suffix lists (`item_enchantment_template`), by their suffixes: "of the Bear, of
-   *  the Eagle and 18 more". */
-  suffixes: Lookup;
 };
 
-type World = { events: Pairs; triggers: Pairs; suffixes: [number, number[]][] };
+type World = { events: Pairs; triggers: Pairs };
 
 /** What `names.world` last answered, and the history it was asked at. */
 let world: { at: number; p: Promise<World> } | null = null;
 
-/** A suffix list said by its first two suffixes. */
-const suffixList = (ids: number[], names: Lookup) => {
-  const said = ids.slice(0, 2).map((id) => names.name(id) ?? `suffix ${id}`);
-  return ids.length > 2 ? `${said.join(", ")} and ${ids.length - 2} more` : said.join(" and ");
-};
-
-/** Game events, area triggers and random suffix lists with their names (the world
+/** Game events and area triggers with their names (the world
  *  database's, read again after each change). */
 export function useWorldNames(): WorldNames {
   const history = useTopic<AppState>("app")?.history ?? 0;
-  const dbc = useDbcNames();
   const [got, setGot] = useState<World | null>(null);
   useEffect(() => {
     if (!world || world.at !== history) {
@@ -175,8 +178,7 @@ export function useWorldNames(): WorldNames {
     () => ({
       events: new Lookup(got?.events ?? [], TARGETS.gameEvent),
       triggers: new Lookup(got?.triggers ?? [], TARGETS.areaTrigger),
-      suffixes: new Lookup((got?.suffixes ?? []).map(([id, ids]) => [id, suffixList(ids, dbc.suffixes)]), TARGETS.suffix),
     }),
-    [got, dbc],
+    [got],
   );
 }

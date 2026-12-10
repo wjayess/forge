@@ -42,6 +42,12 @@ export function mainRow<X>(table: string) {
   return { row, setRow, rowCtx };
 }
 
+/** A time the database keeps in milliseconds (an attack speed, a cooldown), typed in
+ *  seconds. */
+export function Seconds({ c, col }: { c: RowCtx<any>; col: string }) {
+  return <NumberBox decimal min={0} value={int(c.row, col) / 1000} onChange={(v) => c.setRow((r) => setInt(r, col, Math.round(v * 1000)))} />;
+}
+
 /** `c` with the row `ref` names, for pieces that take a RowCtx. */
 export function rowCtx<X>(c: Ctx<X>, ref: RowRef): RowCtx<X> {
   return {
@@ -139,30 +145,20 @@ export function FactionBox({ c, factions, none }: { c: Pick<RowCtx, "row" | "set
 }
 
 /** One section: its common fields, the rare ones under Other, and whatever it draws around
- *  them. */
+ *  them. An `aside` stands beside the fields, Other and what follows them. */
 export function SectionView<X>(props: { s: SectionSpec<X>; c: Ctx<X>; other: boolean; onOther: () => void }) {
   const { s, c } = props;
   if (s.when && !s.when(c)) return null;
   const ref = s.row ? s.row(c) : s.table ? c.rowOf(s.table) : null;
   const fields = s.fields ?? [];
   const rare = fields.filter((f) => f.rare);
-  return (
-    <Section title={s.title} help={s.help}>
-      {s.before?.(c)}
+  const body = (
+    <>
       {ref ? (
         <>
-          {s.aside ? (
-            <div className="with-aside">
-              <div className="grid">
-                <Fields list={fields.filter((f) => !f.rare)} c={rowCtx(c, ref)} />
-              </div>
-              <div className="aside">{s.aside(c)}</div>
-            </div>
-          ) : (
-            <div className="grid">
-              <Fields list={fields.filter((f) => !f.rare)} c={rowCtx(c, ref)} />
-            </div>
-          )}
+          <div className="grid">
+            <Fields list={fields.filter((f) => !f.rare)} c={rowCtx(c, ref)} />
+          </div>
           {rare.length > 0 && (
             <Other open={props.other} onToggle={props.onOther}>
               <Fields list={rare} c={rowCtx(c, ref)} />
@@ -173,6 +169,19 @@ export function SectionView<X>(props: { s: SectionSpec<X>; c: Ctx<X>; other: boo
         s.none?.(c)
       )}
       {s.after?.(c)}
+    </>
+  );
+  return (
+    <Section title={s.title} help={s.help}>
+      {s.before?.(c)}
+      {s.aside && ref ? (
+        <div className="with-aside">
+          <div className="beside">{body}</div>
+          <div className="aside">{s.aside(c)}</div>
+        </div>
+      ) : (
+        body
+      )}
     </Section>
   );
 }

@@ -1,4 +1,5 @@
-//! The display editor's live preview: the edited display drawn by the same engine pieces as the
+//! The editors' live preview: a model (an edited display, a creature's display, a body wearing
+//! an item) drawn by the same engine pieces as the
 //! world's spawns ([`super::place()`]), on a render layer of its own, through a camera of its own
 //! that renders into an image; forge hands that picture to the page ([`crate::web`]'s
 //! preview), which shows it in the editor.
@@ -16,6 +17,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::{Hdr, Msaa};
 use bevy::asset::RenderAssetUsages;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 use benilla_assets::coords::bevy_to_wow;
 use benilla_world::rig_palette::RigPalettes;
@@ -50,13 +53,48 @@ const START_TILT: f32 = 0.12;
 /// The preview camera's vertical field of view.
 const FOV: f32 = 0.55;
 
-/// What the editor wants shown.
-pub struct Want {
-    /// Changes whenever the display does (the editor hashes the values it's built from).
-    pub sig: u64,
+/// A model the preview can draw: a creature's, and for a body dressed for show
+/// ([`super::dressed`]) what it holds and the cloak it wears, which no display row says.
+#[derive(Clone)]
+pub struct PreviewModel {
     pub model: benilla_formats::CreatureModel,
     /// `CreatureDisplayInfo.scale` alone.
     pub display_scale: f32,
+    /// What it holds: main hand, off hand, ranged (as a spawn's equipment).
+    pub held: [EquipItem; 3],
+    /// How it holds them, a unit's sheath state: 1 = the hands' items drawn, 2 = the ranged one.
+    pub sheath: u8,
+    /// The cloak it wears (an `ItemDisplayInfo` id), 0 for none.
+    pub cloak: u32,
+}
+
+impl PreviewModel {
+    /// A model as its display has it: nothing held, no cloak.
+    pub fn of(model: benilla_formats::CreatureModel, display_scale: f32) -> Self {
+        Self { model, display_scale, held: Default::default(), sheath: 0, cloak: 0 }
+    }
+
+    /// Changes whenever anything drawn does (and only then), so the preview builds a model
+    /// again just when it would look different.
+    pub fn stamp(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        let m = &self.model;
+        (&m.model_path, m.scale.to_bits(), &m.textures, m.blood_display, m.blood_model, m.collision_height.to_bits()).hash(&mut h);
+        if let Some(n) = &m.npc_appearance {
+            (n.race, n.sex, n.skin, n.face, n.hair_style, n.hair_color, n.facial_hair, n.equipment, &n.bake_name).hash(&mut h);
+        }
+        let held = self.held.map(|item| (item.display, item.inv_type, item.sheath));
+        (self.display_scale.to_bits(), held, self.sheath, self.cloak).hash(&mut h);
+        h.finish()
+    }
+}
+
+/// What the editor wants shown.
+pub struct Want {
+    /// Changes whenever what is shown does ([`PreviewModel::stamp`], with what else it is drawn
+    /// from).
+    pub sig: u64,
+    pub model: PreviewModel,
 }
 
 /// The preview's state, shared with the display editor.
@@ -295,7 +333,8 @@ pub fn drive_preview(
                     Camera {
                         // Before the world camera, every frame it's on.
                         order: -20,
-                        clear_color: ClearColorConfig::Custom(Color::srgb(0.07, 0.07, 0.08)),
+                        // The page's well colour (`--bg-deep` in kit.css).
+                        clear_color: ClearColorConfig::Custom(Color::srgb_u8(18, 16, 14)),
                         ..default()
                     },
                     RenderTarget::Image(image.clone().into()),
@@ -332,7 +371,7 @@ pub fn drive_preview(
     }
     // A new display: the old model goes, the new one is resolved.
     if let Some(want) = p.pending.take() {
-        let framed = Some((p.pending_who, want.model.model_path.clone()));
+        let framed = Some((p.pending_who, want.model.model.model_path.clone()));
         if p.framed != framed {
             p.recenter();
             p.framed = framed;
@@ -343,7 +382,7 @@ pub fn drive_preview(
         let old = p.gen;
         cache.forget(|k| matches!(k, super::display::DisplayKey::Preview(g) if *g == old));
         p.gen = p.gen.wrapping_add(1);
-        tables.preview = Some((p.gen, want.model, want.display_scale));
+        tables.preview = Some((p.gen, want.model));
         p.shown = Some(want.sig);
         p.size = None;
         p.empty = false;
@@ -352,8 +391,8 @@ pub fn drive_preview(
             .map(|c| c.translation())
             .unwrap_or_default();
     }
-    if p.shown.is_some() && p.root.is_none() && !p.empty && tables.preview.is_some() {
-        let spawn = preview_spawn(p.gen, p.at, p.yaw);
+    if let (true, Some((_, model))) = (p.shown.is_some() && p.root.is_none() && !p.empty, &tables.preview) {
+        let spawn = preview_spawn(p.gen, p.at, p.yaw, model);
         let mut ctx = Resolve {
             tables: &tables,
             server: &server,
@@ -426,8 +465,8 @@ pub fn keep_on_layer(
     }
 }
 
-/// The spawn the preview places: a creature with no gear, standing, facing `yaw`.
-fn preview_spawn(gen: u32, at: Vec3, yaw: f32) -> Spawn {
+/// The spawn the preview places: a creature standing, facing `yaw`, holding what `model` does.
+fn preview_spawn(gen: u32, at: Vec3, yaw: f32, model: &PreviewModel) -> Spawn {
     Spawn {
         kind: SpawnKind::Creature,
         guid: PREVIEW_GUID,
@@ -442,10 +481,10 @@ fn preview_spawn(gen: u32, at: Vec3, yaw: f32) -> Spawn {
         type_or_rank: 0,
         scale: 0.0,
         rotation: None,
-        equip: [EquipItem::default(); 3],
+        equip: model.held,
         mount_display: 0,
         stand_state: 0,
-        sheath_state: 0,
+        sheath_state: model.sheath,
         faction: 0,
     }
 }

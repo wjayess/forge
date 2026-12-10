@@ -8,7 +8,7 @@ use super::*;
 pub(super) const FREE_EVENT_IDS: usize = 40;
 
 /// Rows in the order the editor shows them: loot by group (shared drop lists last) then item,
-/// vendor by slot, trainer by level then spell.
+/// vendor by slot, trainer by level then spell, suffixes by id.
 pub fn sort_rows(kind: &ListKind, rows: &mut [crate::changes::history::Row]) {
     let i = |r: &crate::changes::history::Row, c: &str| record::int(r, c);
     match kind.layout {
@@ -19,6 +19,7 @@ pub fn sort_rows(kind: &ListKind, rows: &mut [crate::changes::history::Row]) {
         Layout::Trainer => rows.sort_by_key(|r| (i(r, "reqlevel"), i(r, "spell"))),
         Layout::Gossip => rows.sort_by_key(|r| (i(r, "condition_id"), i(r, "text_id"))),
         Layout::AiEvents => rows.sort_by_key(|r| i(r, "id")),
+        Layout::Suffixes => rows.sort_by_key(|r| i(r, "ench")),
         Layout::Equipment | Layout::Spells => {}
     }
 }
@@ -54,6 +55,7 @@ pub fn load(
     Ok(ListRecord {
         kind,
         id,
+        patch,
         record,
         users,
         references,

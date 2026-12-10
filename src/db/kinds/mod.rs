@@ -11,6 +11,10 @@ mod display;
 mod faction;
 mod gameobject;
 mod item;
+mod item_set;
+mod enchant;
+mod spell;
+mod suffix;
 mod quest;
 mod script;
 
@@ -20,12 +24,16 @@ pub use display::{Display, NewDisplay};
 pub use faction::Faction;
 pub use gameobject::GameObject;
 pub use item::Item;
+pub use item_set::ItemSet;
+pub use enchant::Enchant;
+pub use spell::Spell;
+pub use suffix::Suffix;
 pub use quest::{Quest, QuestSave};
 pub use script::{NewScript, Script};
 
 /// A place for every kind's answers.
 pub(super) fn all() -> Records {
-    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>().with::<Condition>()
+    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>().with::<Condition>().with::<ItemSet>().with::<Suffix>().with::<Enchant>().with::<Spell>()
 }
 
 /// What a gameobject's or an item's save carries besides its rows: what its editor edits in

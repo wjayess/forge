@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { call } from "../../bridge";
 import { fromWire, int, RecordData, rows, same, toWire, WireRecord } from "../../data/record";
-import { useCreatureDisplayNames, useCreatureNames, useDbcNames, useFactionNames, useItemNames, useQuestNames, useWorldNames } from "../../data/names";
+import { useCreatureDisplayNames, useCreatureNames, useDbcNames, useFactionNames, useItemNames, useObjectNames, useQuestNames, useWorldNames } from "../../data/names";
 import { TARGETS } from "../../data/targets";
 import { AppState, useTopic } from "../../bridge";
 import { useConditions } from "../../data/conditions";
@@ -115,7 +115,7 @@ export function useScriptNames(): ScriptNames {
   const items = useItemNames();
   const factions = useFactionNames();
   const displays = useCreatureDisplayNames();
-  const objects = useTopic<[number, string][]>("names.objects");
+  const objects = useObjectNames();
   const history = useTopic<AppState>("app")?.history ?? 0;
   const cmds = useCommands();
   const generic = useGenericScripts(history);
@@ -133,7 +133,7 @@ export function useScriptNames(): ScriptNames {
       faction: factions.lookup,
       display: displays.lookup,
       emote: dbc.emotes,
-      object: new Lookup(objects ?? [], TARGETS.gameobject),
+      object: objects,
       script: new Lookup(generic, genericTarget(cmds)),
       area: dbc.zones,
       map: dbc.maps,

@@ -1,7 +1,9 @@
 //! Items, as the worker handles them ([`crate::records::items`] has their rows).
 
 use super::*;
-use crate::records::items::{self, ItemRecord, ItemSummary, NewItem};
+use crate::records::item_sets;
+use crate::records::items::{self, ItemRecord, ItemSummary, NewItem, TEMPLATE};
+use crate::records::record::int;
 
 pub struct Item;
 
@@ -49,9 +51,17 @@ impl RecordKind for Item {
     fn save(s: &mut Session, before: &ItemRecord, after: &Record, with: &Attachments, label: &str) -> Result<Saved, HistoryError> {
         let (after, mut changed) = with.own_items(s, after)?;
         changed.extend(items::save_all(&mut s.history, &mut s.conn, &s.world, s.patch, before, &after, &with.lists)?);
+        // Its Set changed (on the row the server uses): the sets' piece lists follow.
+        let set = |rec: &Record| before.effective().and_then(|at| rec.rows(TEMPLATE).get(at)).map_or(0, |row| int(row, "set_id") as u32);
+        let sets = item_sets::item_moved(&s.folder.client(), before.entry, set(&before.record), set(&after))?;
+        let moved = !sets.is_empty();
+        changed.extend(sets);
         let rows = s.record_save::<Self>(label, &changed)?;
         if with.lock.is_some() {
             s.send_lock_table();
+        }
+        if moved {
+            s.item_sets_changed();
         }
         Ok(Saved { rows, id: before.entry })
     }
@@ -76,16 +86,23 @@ impl RecordKind for Item {
         s.notice(format!("{}.", added.label));
     }
 
+    /// With its place among its set's pieces, which the client's table holds.
     fn plan_delete(s: &mut Session, id: u32) -> Result<DeletePlan, HistoryError> {
-        crate::records::items::delete::plan(&mut s.conn, &s.world, &s.folder.root, Some(&s.folder.characters_db), s.patch, id)
+        let mut plan = items::delete::plan(&mut s.conn, &s.world, &s.folder.root, Some(&s.folder.characters_db), s.patch, id)?;
+        item_sets::leave_on_delete(&s.folder.client(), id, &mut plan)?;
+        Ok(plan)
     }
 
     /// Lock keys are the editor's check (`Lock.dbc`, which only forge's client side reads).
     fn delete(s: &mut Session, id: u32, fix: bool) -> Result<Deleted, HistoryError> {
-        let plan = crate::records::items::delete::plan(&mut s.conn, &s.world, &s.folder.root, None, s.patch, id)?;
-        let rows = crate::records::items::delete::items(&mut s.conn, &s.world, &plan, fix)?;
+        let mut plan = items::delete::plan(&mut s.conn, &s.world, &s.folder.root, None, s.patch, id)?;
+        item_sets::leave_on_delete(&s.folder.client(), id, &mut plan)?;
+        let rows = items::delete::items(&mut s.conn, &s.world, &plan, fix)?;
         let label = format!("Delete item {} ({id})", plan.name.trim());
         s.history.record(&mut s.conn, &label, &rows)?;
+        if rows.iter().any(|row| row.table == item_sets::SETS) {
+            s.item_sets_changed();
+        }
         // An item has no spawns: nothing leaves the view.
         Ok(Deleted { spawns: Vec::new(), ..Deleted::by(&plan, label) })
     }

@@ -16,12 +16,13 @@
 //! - [`db`]: the database, on a worker thread. The app hands it jobs and reads its answers
 //!   once a frame, so a slow server never stalls a frame.
 //! - [`records`]: what the editors edit. One module per kind (quests, creatures,
-//!   gameobjects, items, displays, factions, lists, locks, readable text, scripts, texts,
-//!   conditions), each returning the rows a save, an add or
-//!   a delete changes.
+//!   gameobjects, items, item sets, random suffixes, enchantments, spells, displays,
+//!   factions, lists, locks, readable text, scripts, texts, conditions), each returning the
+//!   rows a save, an add or a delete changes.
 //! - [`changes`]: every edit goes through [`changes::history`], which writes it as a small
 //!   text file in the changes folder and then into the game. The folder is the truth.
-//! - [`client`]: the client's files. Reading and writing DBC tables and forge's patch MPQ.
+//! - [`client`]: the client's files. Reading DBC tables, changing rows of them in forge's
+//!   patch MPQ, and the game's own words (what an item's or a spell's tooltip says).
 //! - [`servers`]: starting and stopping realmd, mangosd and the game.
 //! - [`web`]: the page (React, in `ui/`): the web view and everything that answers it.
 //!

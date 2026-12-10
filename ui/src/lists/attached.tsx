@@ -1,5 +1,5 @@
 // Lists edited in place, beside a record: what every list box shares, whatever its rows are
-// (loot.tsx, weapons.tsx, trade.tsx, spells.tsx, ai.tsx, gossip/ draw the rows). A list is
+// (loot.tsx, weapons.tsx, suffixes.tsx, trade.tsx, spells.tsx, ai.tsx, gossip/ draw the rows). A list is
 // read beside the record, edited in its box, and saved with the record as one history entry
 // (src/web/lists.rs).
 //
@@ -35,6 +35,8 @@ export type AiInfo = { free_ids: number[] };
 export type ListData = {
   kind: string;
   id: number;
+  /** The patch the server runs: of rows limited to patches, the ones it reads. */
+  patch: number;
   record: RecordData;
   users: User[];
   refs: Map<number, [number, number][]>;
@@ -92,6 +94,7 @@ export const key = (kind: string, id: number) => `${kind}/${id}`;
 const parse = (raw: any): ListData => ({
   kind: raw.kind,
   id: raw.id,
+  patch: raw.patch ?? 0,
   record: fromWire(raw.record as WireRecord),
   users: raw.users,
   refs: new Map(raw.references),
@@ -304,7 +307,7 @@ export function useListLookup(kind: string, target: Target, unnamed: (s: Summary
 
 // ── Editing (asks first when the change reaches others) ─────────────────────────────────────────
 
-const NOUN: Record<string, string> = { reference: "list", gossip: "menu" };
+const NOUN: Record<string, string> = { reference: "list", gossip: "menu", suffixes: "list" };
 const nounOf = (kind: string) => NOUN[kind] ?? "table";
 
 export function listTitle(names: Map<string, string>, kind: string, id: number) {

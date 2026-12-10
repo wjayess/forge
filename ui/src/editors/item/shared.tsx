@@ -1,13 +1,14 @@
 // What every part of the item editor uses: what forge sends, the names ids are looked up in,
 // and the rules item_template's numbers follow.
 
-import { float, int } from "../../data/record";
+import { float, int, text } from "../../data/record";
 import { TARGETS } from "../../data/targets";
-import { DbcNames, LockNames, WorldNames } from "../../data/names";
+import { DbcNames, LockNames } from "../../data/names";
 import type { Ctx, RowCtx } from "../../editor/spec";
 import { mainRow } from "../../editor/fields";
 import { Lookup, Option, options } from "../../kit/boxes";
 import { ListItem } from "../../kit/recordlist";
+import type { Host } from "../../lists/attached";
 
 export const T = "item_template";
 export const LOCALES = "locales_item";
@@ -35,6 +36,8 @@ type Types = {
   page_materials: Pairs;
   rep_ranks: Pairs;
   honor_ranks: Pairs;
+  /** The "Worn in" values forge can show on a body (the worn preview). */
+  shown_worn: number[];
 };
 export type Catalog = {
   /** entry, name, quality, class, subclass, slot, display, cooldown groups */
@@ -60,7 +63,7 @@ export type RC = RowCtx<Extra>;
 const NO_TYPES: Types = {
   classes: [], slots: [], qualities: [], bonding: [], stats: [], triggers: [], schools: [], flags: [], flag_help: "",
   extra_flags: [], bag_families: [], materials: [], sheaths: [], foods: [], ammo: [], page_materials: [], rep_ranks: [],
-  honor_ranks: [],
+  honor_ranks: [], shown_worn: [],
 };
 
 
@@ -91,6 +94,7 @@ export function names(cat: Catalog | undefined) {
   // A look reads as its icon and the first item using it.
   const user = new Map<number, string>();
   for (const [, n, , , , , d] of items) if (!user.has(d) && n) user.set(d, n);
+  const icons = new Map(cat?.displays ?? []);
   const groups = new Map<number, [number, string][]>();
   for (const [e, n, , , , , , cats] of items) {
     for (const g of cats) {
@@ -109,18 +113,33 @@ export function names(cat: Catalog | undefined) {
     qualities: t.qualities.map(([value, label, color]) => ({ value, label, color })) as Option[],
     classOptions: t.classes.map(([value, label]) => ({ value, label })) as Option[],
     subs: (c: number) => options(classes.get(c)?.subs ?? []),
+    className,
     kindShort,
     slotName,
+    /** A look's icon (a file in the game's Interface\Icons). */
+    icon: (display: number) => icons.get(display),
   };
 }
 export type Names = ReturnType<typeof names>;
 
 /** The names the item editor shows besides its own catalog. */
-export type State = { dbc: DbcNames; world: WorldNames; quests: Lookup; locks: LockNames; listNames: Map<string, string> };
+export type State = { dbc: DbcNames; quests: Lookup; locks: LockNames; listNames: Map<string, string> };
 
 // ── Rules ───────────────────────────────────────────────────────────────────────────────────────
 
 export const { row, setRow } = mainRow<Extra>(T);
+
+/** The item as the owner of its lists (contents, disenchant table, random suffixes). */
+export function host(c: C, n: Names, st: State): Host {
+  return {
+    c,
+    me: { kind: "item", id: c.loaded.id },
+    name: text(row(c) ?? {}, "name") || `item ${c.loaded.id}`,
+    noun: "item",
+    items: n.items,
+    listNames: st.listNames,
+  };
+}
 
 export const DAMAGE_N = 5;
 

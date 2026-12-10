@@ -2,7 +2,7 @@
 // part means), with what blocks Save and what follows an edit.
 
 import { float, followPair, fromWire, int, RecordData, rows, rowsMut, setFloat, setInt, setText, text } from "../../data/record";
-import { FactionBox } from "../../editor/fields";
+import { FactionBox, Seconds } from "../../editor/fields";
 import type { EditorSpec, Loaded, SectionSpec } from "../../editor/spec";
 import { Translations } from "../../editor/translations";
 import { Check, Choice, IdBox, MoneyBox, NumberBox, Option, Tags, options } from "../../kit/boxes";
@@ -15,7 +15,7 @@ import { textsAttachment } from "../../lists/text";
 import { SpellListBox } from "../../lists/spells";
 import { SELLS, TEACHES, TradeBox } from "../../lists/trade";
 import { WeaponsBox } from "../../lists/weapons";
-import { ARMOR, DAMAGE, followUsual, HEALTH, MANA, Seconds, StatRow } from "./combat";
+import { ARMOR, DAMAGE, followUsual, HEALTH, MANA, StatRow } from "./combat";
 import { DROPS, Reputation } from "./drops";
 import { Displays } from "./general";
 import { NpcFlags, Quests, Trains } from "./interactions";

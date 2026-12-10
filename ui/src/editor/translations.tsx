@@ -4,6 +4,9 @@
 // is made once something is typed.
 //
 //   before: (c) => <Translations c={c} table="locales_creature" fields={[["name", "Name", "…"]]} />
+//
+// A table that names its language columns another way says how (`column`: a client table's
+// `Name1` … `Name7`).
 
 import { useState } from "react";
 import { newRow, rows, rowsMut, setText, text } from "../data/record";
@@ -12,9 +15,16 @@ import { TextArea, TextBox } from "../kit/boxes";
 import { FieldBlock, FieldRow } from "../kit/layout";
 import type { Ctx } from "./spec";
 
-/** `fields`: [column without `_locN`, label, its ?, and `true` for text of several lines]. */
-export function Translations(p: { c: Ctx<any>; table: string; fields: [string, string, string, boolean?][] }) {
+/** `fields`: [column without `_locN`, label, its ?, and `true` for text of several lines];
+ *  `column`: the column of a field in language `n`, when it isn't `<column>_loc<n>`. */
+export function Translations(p: {
+  c: Ctx<any>;
+  table: string;
+  fields: [string, string, string, boolean?][];
+  column?: (field: string, n: number) => string;
+}) {
   const { c, table } = p;
+  const column = p.column ?? ((field: string, n: number) => `${field}_loc${n}`);
   const [lang, setLang] = useState(1);
   if (!c.rec.defaults[table]) return null;
   const r = rows(c.rec, table)[0] ?? newRow(c.rec, table, { entry: c.loaded.id });
@@ -31,7 +41,7 @@ export function Translations(p: { c: Ctx<any>; table: string; fields: [string, s
       }
     });
   // Only the languages the table has columns for (locales_faction stops at 6).
-  const langs = LANGS.filter(([n]) => p.fields.some(([col]) => `${col}_loc${n}` in r));
+  const langs = LANGS.filter(([n]) => p.fields.some(([col]) => column(col, n) in r));
   return (
     <>
       <div className="row wrap">
@@ -43,15 +53,15 @@ export function Translations(p: { c: Ctx<any>; table: string; fields: [string, s
       </div>
       <div className="grid">
         {p.fields
-          .filter(([col]) => `${col}_loc${lang}` in r)
+          .filter(([col]) => column(col, lang) in r)
           .map(([col, label, help, area]) =>
             area ? (
               <FieldBlock key={col} name={label} help={help}>
-                <TextArea value={text(r, `${col}_loc${lang}`)} onChange={(v) => put(`${col}_loc${lang}`, v)} />
+                <TextArea value={text(r, column(col, lang))} onChange={(v) => put(column(col, lang), v)} />
               </FieldBlock>
             ) : (
               <FieldRow key={col} name={label} help={help}>
-                <TextBox value={text(r, `${col}_loc${lang}`)} onChange={(v) => put(`${col}_loc${lang}`, v)} />
+                <TextBox value={text(r, column(col, lang))} onChange={(v) => put(column(col, lang), v)} />
               </FieldRow>
             ),
           )}

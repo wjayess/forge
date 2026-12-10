@@ -15,6 +15,8 @@ pub enum Layout {
     Spells,
     /// A creature's AI events (EventAI): one row per event, by `creature_id`.
     AiEvents,
+    /// An item's random suffixes: a suffix and its chance per row.
+    Suffixes,
 }
 
 /// One kind of list.
@@ -38,9 +40,21 @@ pub struct ListKind {
 
 impl ListKind {
 
-    /// An item's list (its contents, or a disenchant table), not a creature's.
+    /// The `item_template` column naming it, for an item's list (its contents are under its
+    /// own entry); `None`: not an item's.
+    pub fn item_column(&self) -> Option<&'static str> {
+        match self.key {
+            "item_loot" => Some("entry"),
+            "disenchant" => Some("disenchant_id"),
+            "suffixes" => Some("random_property"),
+            _ => None,
+        }
+    }
+
+    /// An item's list (its contents, a disenchant table, its random suffixes), not a
+    /// creature's.
     pub fn for_items(&self) -> bool {
-        matches!(self.key, "item_loot" | "disenchant")
+        self.item_column().is_some()
     }
 }
 
@@ -176,6 +190,16 @@ pub static DISENCHANT: ListKind = ListKind {
     column: None,
     about: "What enchanters get from disenchanting an item using it (`disenchant_id`).",
 };
+pub static SUFFIXES: ListKind = ListKind {
+    key: "suffixes",
+    title: "Random suffix list",
+    noun: "list",
+    table: "item_enchantment_template",
+    id_column: "entry",
+    layout: Layout::Suffixes,
+    column: None,
+    about: "The suffixes an item using it can drop with (`random_property`), each with its chance.",
+};
 pub static SPELLS: ListKind = ListKind {
     key: "spells",
     title: "Spell list",
@@ -221,7 +245,7 @@ pub enum Owner {
 }
 
 /// Every kind.
-pub static KINDS: [&ListKind; 15] = [
+pub static KINDS: [&ListKind; 16] = [
     &LOOT,
     &PICKPOCKET,
     &SKINNING,
@@ -229,6 +253,7 @@ pub static KINDS: [&ListKind; 15] = [
     &GO_LOOT,
     &ITEM_LOOT,
     &DISENCHANT,
+    &SUFFIXES,
     &EQUIPMENT,
     &VENDOR_TEMPLATE,
     &TRAINER_TEMPLATE,

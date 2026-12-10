@@ -1,26 +1,15 @@
 // The item editor's Contents and Comes from tabs: what opening and disenchanting it give
 // (edited in place), and where it comes from (read only).
 
-import { int, Row, setInt, text } from "../../data/record";
+import { int, Row, setInt } from "../../data/record";
 import { openRecord } from "../../editor/links";
 import { EditMark } from "../../kit/basics";
 import { MoneyBox } from "../../kit/boxes";
 import { FieldRow } from "../../kit/layout";
-import { Host, listTitle, rowCount } from "../../lists/attached";
+import { listTitle, rowCount } from "../../lists/attached";
 import { LootBox } from "../../lists/loot";
 import { LockBox } from "../../lists/lock";
-import { C, Names, row, setRow, State, T } from "./shared";
-
-function host(c: C, n: Names, st: State): Host {
-  return {
-    c,
-    me: { kind: "item", id: c.loaded.id },
-    name: text(row(c) ?? {}, "name") || `item ${c.loaded.id}`,
-    noun: "item",
-    items: n.items,
-    listNames: st.listNames,
-  };
-}
+import { C, host, Names, setRow, State, T } from "./shared";
 
 export function Contents({ c, n, st }: { c: C; n: Names; st: State }) {
   const ref = c.rowOf(T);

@@ -12,6 +12,13 @@
 //! - [`displays`]: creature displays, most of them rows of the client's tables;
 //! - [`factions`]: factions and their templates, saved to the server's rows and the client's
 //!   tables together;
+//! - [`item_sets`]: item sets, saved to the client's table and to each piece's own Set
+//!   together;
+//! - [`suffixes`]: random suffixes ("of the Owl"), rows of the client's table;
+//! - [`enchants`]: enchantments ("+3 Intellect"), rows of the client's table;
+//! - [`spells`]: spells, saved to the server's row and the client's table together
+//!   (`corrections`: the server's tables that replace some of a spell's columns; `users`:
+//!   what names a spell);
 //! - [`lists`]: loot tables, vendor and trainer lists, gossip menus, spell lists, AI events:
 //!   edited inside the record that names them (`gossip`, and `loot_suggest` for Suggest);
 //! - [`locks`]: `Lock.dbc` rows, edited inside the object or item that names them;
@@ -37,6 +44,9 @@ pub mod delete;
 pub mod displays;
 pub mod factions;
 pub mod gameobjects;
+pub mod item_sets;
+pub mod enchants;
+pub mod suffixes;
 pub mod items;
 pub mod lists;
 pub mod locks;
@@ -46,6 +56,7 @@ pub mod quests;
 pub mod record;
 pub mod scripts;
 pub mod spawns;
+pub mod spells;
 pub mod sql;
 
 /// Who uses something others can share (a lock, a text): (what, entry, name), e.g.

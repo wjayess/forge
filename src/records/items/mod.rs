@@ -43,6 +43,8 @@ pub struct ItemSummary {
     /// Its spells' cooldown groups (`spellcategory_1..5`, the nonzero ones): items in one share
     /// a cooldown.
     pub categories: Vec<u32>,
+    /// The item set it is a piece of (`set_id`, 0 = none).
+    pub set: u32,
 }
 
 /// Where an item comes from and what wants it, read when it's opened (read only).
@@ -97,7 +99,7 @@ impl ItemRecord {
 
 /// An `item_template` row as [`list`] reads it: entry, name, quality, class, subclass,
 /// display, inventory type, and its five spell categories.
-type SummaryRow = (u32, Option<String>, i64, i64, i64, i64, i64, (i64, i64, i64, i64, i64));
+type SummaryRow = (u32, Option<String>, i64, i64, i64, i64, i64, (i64, i64, i64, i64, i64), i64);
 
 /// Every item's effective row, by entry.
 pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<ItemSummary>, HistoryError> {
@@ -106,7 +108,7 @@ pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<ItemSummary>
         format!(
             "SELECT `entry`, `name`, `quality`, `class`, `subclass`, `display_id`, \
              `inventory_type`, `spellcategory_1`, `spellcategory_2`, `spellcategory_3`, \
-             `spellcategory_4`, `spellcategory_5` FROM {}.{} \
+             `spellcategory_4`, `spellcategory_5`, `set_id` FROM {}.{} \
              WHERE `patch` <= ? ORDER BY `entry`, `patch`",
             q(world),
             q(TEMPLATE)
@@ -125,11 +127,12 @@ pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<ItemSummary>
                 g(5),
                 g(6),
                 (g(7), g(8), g(9), g(10), g(11)),
+                g(12),
             )
         })
         .collect();
     let mut out: Vec<ItemSummary> = Vec::new();
-    for (entry, name, quality, class, subclass, display, slot, cats) in rows {
+    for (entry, name, quality, class, subclass, display, slot, cats, set) in rows {
         let (a, b, c, d, e) = cats;
         let categories = [a, b, c, d, e].into_iter().filter(|&c| c > 0).map(|c| c as u32).collect();
         let name = name.unwrap_or_default();
@@ -142,6 +145,7 @@ pub fn list(conn: &mut Conn, world: &str, patch: u32) -> Result<Vec<ItemSummary>
             slot,
             display: display.max(0) as u32,
             categories,
+            set: set.max(0) as u32,
         };
         // Rows come by entry then patch: a later one replaces the earlier.
         match out.last_mut() {

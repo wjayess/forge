@@ -47,6 +47,9 @@ const LOCK: SourceKind<LockData, Row> = {
 };
 const state = sourceState(LOCK);
 
+/** A lock's row as stored (null: the client has no such lock), for what only shows it. */
+export const readLock = (id: number): Promise<Row | null> => LOCK.load(id).then((d) => d.row);
+
 /** The spec's attachment: the lock (named by `column` of the record's row) is saved with it.
  *  `column` may follow the record (a gameobject's lock is in its type's column; null = this
  *  record has no lock). */

@@ -10,6 +10,7 @@ built from scratch in Rust on top of benilla's own world engine.
 - **Editors built for designers, not tables.** Creatures, gameobjects, items, quests and
   creature displays, each with everything about the record in one window: its loot, gossip,
   vendor lists, locks, spells, AI events and the scripts they run are edited right there.
+  An item shows its tooltip as the game writes it, and how it looks worn, as you edit.
 - **Changes you can read.** Every edit is written to the server and kept as a small text file
   in a folder of your own: back it up, put it in git, carry it to another computer.
 - **Play.** One button starts the servers and the game on what you just made.
@@ -63,7 +64,7 @@ forge logs in to the database as your server does (the login in `mangosd.conf`; 
 says what is missing.
 
 Paste a path or use **Browse…**. Everything is checked as you go; while something is missing
-**Continue** is greyed and a yellow line under it says why. Continue saves `forge.toml` and
+**Continue** is greyed and an orange line under it says why. Continue saves `forge.toml` and
 loads the world right there, behind the loading screen. (Only a client folder other than the one
 forge started with makes it start itself again, once: the game's files are opened as it boots.)
 The folders can be changed any time under **Settings › Folders**: Browse…, then **Apply**.
@@ -110,8 +111,8 @@ One bar at the top, the world under it, a status bar at the bottom:
 - **Edit ▾**: Undo, Redo (the changes made since forge opened).
 - **World ▾**: add / snap / delete a spawn; Find spawn, a box for a position (`x y z [map]`),
   the cities and your saved places; what's shown (creatures, gameobjects, names).
-- **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays, Factions, Scripts,
-  Conditions),
+- **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Item sets, Random suffixes,
+  Enchantments, Spells, Quests, Displays, Factions, Scripts, Conditions),
   Minimap, Settings… (General, Keybinds, Folders, Database, Servers). In any editor, an id
   that names a record (an item, a creature, a faction…) has ✏ to open it in its editor, and
   its search ends with "✚ New …". Readable text (a book, a letter, a plaque) is edited in
@@ -124,7 +125,17 @@ One bar at the top, the world under it, a status bar at the bottom:
   condition (the check a loot row, a gossip line, an AI event, a script step or a quest
   names) shows what it checks in words wherever it is named; Conditions edits each, shows
   what names it, and on a change to one others name too asks whether it's for all of them or
-  just the one you came from.
+  just the one you came from. An item set (its pieces, and what wearing several gives) is
+  saved to the client's table and to each piece together, and shows how the whole set
+  looks worn. An item's random suffixes ("of the Owl") are a list in the item editor, each
+  with its chance; Random suffixes edits a suffix itself: its name and the enchantments it
+  gives. Enchantments edits what one does ("+3 Intellect": a stat, a spell, weapon damage,
+  armor or a resistance) and its tooltip line. Spells edits a spell: its name, description
+  and icon, how it is cast (cast time, cooldown, range, duration, cost), and its effects,
+  each kind with its values named (damage, a heal, an aura, a summon…); its tooltip is
+  shown as the game writes it, and Save writes the server's row and the client's together.
+  Not yet in it: a spell's flags, requirements and procs (they are on Advanced), and
+  deleting one.
 - **Help ▾**: Controls… (every key, in Settings › Keybinds).
 - Then where the camera is (click for map, zone, position, facing and tile, each copyable),
   **Changes** and the ▶ ↻ ■ buttons.
@@ -145,7 +156,7 @@ One bar at the top, the world under it, a status bar at the bottom:
   you want one.
 - **▶ Play**: starts the login server and the server if they're off, then the game.
   **↻ Restart**: restarts the server and the game, and puts you back on the character you
-  were on; it turns yellow when the server has yet to read something you changed (it reads
+  were on; it turns orange when the server has yet to read something you changed (it reads
   the world when it starts). **■ Stop**: closes the game and stops both servers. With the
   game's account and password under Settings › Servers, Play and Restart log in by
   themselves.
@@ -169,7 +180,8 @@ One bar at the top, the world under it, a status bar at the bottom:
 - Not drawn: looping emotes (`emote_state`), and weapon enchant glows, which 1.12 NPCs don't
   have.
 - Edits go straight to the server forge is pointed at: use it on a development server. Client
-  table edits (displays, locks, factions) reach the game as `client/Data/patch-F.MPQ`.
+  table edits (displays, locks, factions, item sets, suffixes, enchantments, spells) reach
+  the game as `client/Data/patch-F.MPQ`.
 - No TLS for MySQL yet. Before connecting to a server over the internet, add the `rustls-tls`
   feature to the `mysql` dependency and use an SSH tunnel or VPN.
 

@@ -11,6 +11,10 @@ import { FACTION_TOPICS, factionCall } from "./mock-factions";
 import { GO_TOPICS, goCall } from "./mock-gameobjects";
 import { saveScripts, SCRIPT_TOPICS, scriptCall, textCall } from "./mock-scripts";
 import { addItem, ITEM_TOPICS, itemCall, undoAdd } from "./mock-items";
+import { ITEMSET_TOPICS, itemSetCall } from "./mock-itemsets";
+import { SUFFIX_TOPICS, suffixCall } from "./mock-suffixes";
+import { ENCHANT_TOPICS, enchantCall } from "./mock-enchants";
+import { SPELL_TOPICS, spellCall } from "./mock-spells";
 import { SHELL_TOPICS, shellCall } from "./mock-shell";
 
 type Cell = null | { i: number } | { u: number } | { f: number } | { s: string };
@@ -128,6 +132,10 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
   else if (m.t === "sub" && typeof m.topic === "string" && CREATURE_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: CREATURE_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && GO_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: GO_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && ITEM_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: ITEM_TOPICS[m.topic]() }, 200);
+  if (m.t === "sub" && typeof m.topic === "string" && ITEMSET_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: ITEMSET_TOPICS[m.topic]() }, 200);
+  if (m.t === "sub" && typeof m.topic === "string" && SUFFIX_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: SUFFIX_TOPICS[m.topic]() }, 200);
+  if (m.t === "sub" && typeof m.topic === "string" && ENCHANT_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: ENCHANT_TOPICS[m.topic]() }, 200);
+  if (m.t === "sub" && typeof m.topic === "string" && SPELL_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: SPELL_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && FACTION_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: FACTION_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && SCRIPT_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: SCRIPT_TOPICS[m.topic]() }, 200);
   if (m.t === "sub" && typeof m.topic === "string" && CONDITION_TOPICS[m.topic]) later({ t: "push", topic: m.topic, value: CONDITION_TOPICS[m.topic]() }, 200);
@@ -203,6 +211,29 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
           creatureCall(m.fn as string, args) ??
           goCall(m.fn as string, args) ??
           itemCall(m.fn as string, args) ??
+          itemSetCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("itemset.catalog", ITEMSET_TOPICS["itemset.catalog"]());
+          }) ??
+          suffixCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("suffix.catalog", SUFFIX_TOPICS["suffix.catalog"]());
+            push("names.dbc", ITEM_TOPICS["names.dbc"]());
+          }) ??
+          enchantCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("enchant.catalog", ENCHANT_TOPICS["enchant.catalog"]());
+            push("names.dbc", ITEM_TOPICS["names.dbc"]());
+          }) ??
+          spellCall(m.fn as string, args, () => {
+            history++;
+            push("app", app());
+            push("spell.catalog", SPELL_TOPICS["spell.catalog"]());
+            push("names.dbc", ITEM_TOPICS["names.dbc"]());
+          }) ??
           factionCall(m.fn as string, args, () => {
             history++;
             push("app", app());

@@ -123,6 +123,18 @@ impl Session {
             if done.tables.iter().any(|t| crate::client::schemas::is_faction_table(t)) {
                 self.factions_changed();
             }
+            if done.tables.iter().any(|t| crate::client::schemas::is_item_set_table(t)) {
+                self.item_sets_changed();
+            }
+            if done.tables.iter().any(|t| crate::client::schemas::is_suffix_table(t)) {
+                self.suffixes_changed();
+            }
+            if done.tables.iter().any(|t| crate::client::schemas::is_spell_table(t)) {
+                self.spells_changed();
+            }
+            if done.tables.iter().any(|t| crate::client::schemas::is_enchant_table(t)) {
+                self.enchants_changed();
+            }
             self.everything_changed(displays, String::new());
         }
         self.send_history();
@@ -186,6 +198,18 @@ impl Session {
         if self.touches(ids, crate::client::schemas::is_faction_table) {
             self.factions_changed();
         }
+        if self.touches(ids, crate::client::schemas::is_item_set_table) {
+            self.item_sets_changed();
+        }
+        if self.touches(ids, crate::client::schemas::is_suffix_table) {
+            self.suffixes_changed();
+        }
+        if self.touches(ids, crate::client::schemas::is_spell_table) {
+            self.spells_changed();
+        }
+        if self.touches(ids, crate::client::schemas::is_enchant_table) {
+            self.enchants_changed();
+        }
         // A template among them: the templates in memory follow, before the spawns are read.
         if self.touches_templates(ids) {
             self.reload_templates();
@@ -237,6 +261,34 @@ impl Session {
     pub(super) fn factions_changed(&mut self) {
         self.send(DbEvent::FactionsChanged);
         self.send_catalog::<Faction>();
+    }
+
+    /// After the item set table changed: the set names and the item tooltip's sets are read
+    /// again, and the editors' set list follows.
+    pub(super) fn item_sets_changed(&mut self) {
+        self.send(DbEvent::ItemSetsChanged);
+        self.send_catalog::<ItemSet>();
+    }
+
+    /// After the random suffix table changed: the suffixes' names are read again, and the
+    /// editors' suffix list follows.
+    fn suffixes_changed(&mut self) {
+        self.send(DbEvent::SuffixesChanged);
+        self.send_catalog::<Suffix>();
+    }
+
+    /// After the spell table changed: the spells' names are read again, and the editors'
+    /// spell list follows.
+    fn spells_changed(&mut self) {
+        self.send(DbEvent::SpellsChanged);
+        self.send_catalog::<Spell>();
+    }
+
+    /// After the enchantment table changed: the enchantments' names (and the suffixes' made
+    /// of them) are read again, and the editors' enchantment list follows.
+    fn enchants_changed(&mut self) {
+        self.send(DbEvent::EnchantsChanged);
+        self.send_catalog::<Enchant>();
     }
 
     /// After an item's rows changed: the NPC weapons in memory follow, and the map is read

@@ -159,6 +159,18 @@ impl Session {
         if done.tables.iter().any(|t| crate::client::schemas::is_faction_table(t)) {
             s.send(DbEvent::FactionsChanged);
         }
+        if done.tables.iter().any(|t| crate::client::schemas::is_item_set_table(t)) {
+            s.send(DbEvent::ItemSetsChanged);
+        }
+        if done.tables.iter().any(|t| crate::client::schemas::is_suffix_table(t)) {
+            s.send(DbEvent::SuffixesChanged);
+        }
+        if done.tables.iter().any(|t| crate::client::schemas::is_spell_table(t)) {
+            s.send(DbEvent::SpellsChanged);
+        }
+        if done.tables.iter().any(|t| crate::client::schemas::is_enchant_table(t)) {
+            s.send(DbEvent::EnchantsChanged);
+        }
         s.read_templates()?;
         s.announce();
         Ok(s)

@@ -10,10 +10,13 @@
 //!   by its stand state), its mount with the rider in the saddle, weapons and shields where the
 //!   sheath state hangs them, helms and shoulders, item glows, and every model's particles,
 //!   ribbons, lights and glow cards.
+//! - [`preview`]: the editors' live preview, one model drawn into a picture of its own.
+//! - [`dressed`]: a player race's body wearing one item, for the item editor's preview.
 //!
 //! Only spawns within `[viewer] view_distance` of the camera get a model; the rest show nothing.
 //! A display that names no model keeps its marker, so it can still be found.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use bevy::prelude::*;
@@ -26,16 +29,18 @@ use benilla_formats::{
 use benilla_world::rig_palette::RigPalettes;
 use benilla_world::view::WorldCamera;
 
+use crate::records::displays::LookRanges;
 use crate::startup::config::ForgeConfig;
 use crate::world::spawns::{spawn_marker, MarkerAssets, SpawnFilter, SpawnStore};
 
 mod composite;
+pub mod dressed;
 mod display;
 mod place;
 mod preview;
 
 pub use display::DisplayCache;
-pub use preview::{ModelPreview, Status as PreviewStatus, Want as PreviewWant};
+pub use preview::{ModelPreview, PreviewModel, Status as PreviewStatus, Want as PreviewWant};
 pub use place::{spawn_rotation, SpawnModel};
 use place::{gather, place, Extras, Gather};
 
@@ -86,11 +91,14 @@ pub struct DisplayTables {
     pub races: Option<ChrRaces>,
     pub geosets: Option<CharacterGeosets>,
     pub sections: Option<CharSections>,
+    /// How many skins, faces and hair styles each race and sex has, for a look picked among
+    /// them ([`dressed`]).
+    pub looks: HashMap<(u8, u8), LookRanges>,
     /// The open patch chain, which body composites read textures from off the main thread.
     pub chain: Arc<Mutex<Chain>>,
-    /// The display editor's preview: (generation, the edited display resolved, its own scale)
+    /// The editors' preview: its generation and the model shown
     /// ([`display::DisplayKey::Preview`]).
-    pub preview: Option<(u32, benilla_formats::CreatureModel, f32)>,
+    pub preview: Option<(u32, PreviewModel)>,
     /// Bumped when the creature displays are read again (the client's tables changed), so
     /// whoever names them builds their names again.
     pub gen: u64,
@@ -161,6 +169,7 @@ fn load_tables(mut commands: Commands, world_assets: Option<Res<WorldAssets>>) {
         CharacterGeosets::load(&mut chain),
     );
     let sections = optional("CharSections", CharSections::load(&mut chain));
+    let looks = crate::records::displays::look_ranges(&mut chain);
     drop(chain);
     commands.insert_resource(DisplayTables {
         creatures,
@@ -170,6 +179,7 @@ fn load_tables(mut commands: Commands, world_assets: Option<Res<WorldAssets>>) {
         races,
         geosets,
         sections,
+        looks,
         chain: world_assets.chain.clone(),
         preview: None,
         gen: 0,

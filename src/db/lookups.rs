@@ -65,15 +65,13 @@ impl Session {
         crate::records::pages::index(&mut self.conn, &self.world)
     }
 
-    /// Every game event and area trigger with its name, and every random suffix list with its
-    /// suffixes, for the id boxes naming them.
+    /// Every game event and area trigger with its name, for the id boxes naming them.
     pub fn world_names(&mut self) -> Result<serde_json::Value, HistoryError> {
         use crate::records::names;
         let pairs = |all: Vec<(u32, String)>| all.into_iter().map(|(id, n)| serde_json::json!([id, n])).collect::<Vec<_>>();
         Ok(serde_json::json!({
             "events": pairs(names::game_events(&mut self.conn, &self.world)?),
             "triggers": pairs(names::area_triggers(&mut self.conn, &self.world)?),
-            "suffixes": names::suffix_lists(&mut self.conn, &self.world)?,
         }))
     }
 

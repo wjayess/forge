@@ -7,8 +7,14 @@
 //! - `sound.item {class, subclass, material, play}` → `{when}` or null: the sound its material
 //!   makes equipped, played when `play`.
 //!
+//! Its tooltip's questions (`item.words`, `item.spell_lines`, `item.set`) are
+//! [`super::tooltip`]'s.
+//!
 //! The catalog carries every item (for the list and the names), the item looks, and what
 //! `item_template`'s numbers mean ([`crate::records::items::types`]), so the page has one source for them.
+//!
+//! Its preview is a player race's body wearing the item
+//! ([`crate::world::models::dressed`]).
 
 use bevy::prelude::*;
 use serde_json::{json, Value};
@@ -20,15 +26,37 @@ use crate::records::items::{ItemRecord, NewItem, LIKE_COLUMNS, TEMPLATE};
 use crate::records::lists::Owner;
 use crate::records::lists;
 use crate::records::record::{self, Record};
+use crate::world::models::dressed::{self, Wearer, WornItem};
+use crate::world::models::PreviewModel;
 
 use super::editor::{Kind, Shared};
 use super::{lists::to_saves, names::lock_save, pages::pages_save, WebMsgs, WebOut};
 
 /// The lists an item's editor edits in place, and the column naming each.
-const COLUMNS: &[(&str, &str)] = &[("item_loot", lists::BY_ENTRY), ("disenchant", "disenchant_id")];
+const COLUMNS: &[(&str, &str)] = &[("item_loot", lists::BY_ENTRY), ("disenchant", "disenchant_id"), ("suffixes", "random_property")];
 
 fn named(list: &[(i64, &str)]) -> Value {
     Value::Array(list.iter().map(|(v, n)| json!([v, n])).collect())
+}
+
+/// Where an item is worn: `[inventory type, name]`.
+pub(super) fn slots() -> Value {
+    named(it::SLOTS)
+}
+
+/// A quality's colour as the page writes one ("#1eff00").
+fn colour(rgb: &[u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+}
+
+/// An item's qualities: `[quality, name, colour]`.
+pub(super) fn qualities() -> Value {
+    it::QUALITIES.iter().map(|(q, n, c)| json!([q, n, colour(c)])).collect()
+}
+
+/// The colour an item of this quality has its name in.
+pub(super) fn quality_colour(quality: u32) -> Option<String> {
+    it::QUALITIES.iter().find(|(q, _, _)| *q == i64::from(quality)).map(|(_, _, c)| colour(c))
 }
 
 fn bits(list: &[(&str, i64, &str)]) -> Value {
@@ -39,8 +67,8 @@ fn bits(list: &[(&str, i64, &str)]) -> Value {
 fn types() -> Value {
     json!({
         "classes": it::CLASSES.iter().map(|(c, n, subs)| json!([c, n, named(subs)])).collect::<Vec<_>>(),
-        "slots": named(it::SLOTS),
-        "qualities": it::QUALITIES.iter().map(|(q, n, c)| json!([q, n, format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])])).collect::<Vec<_>>(),
+        "slots": slots(),
+        "qualities": qualities(),
         "bonding": named(it::BONDING),
         "stats": named(it::STATS),
         "triggers": named(it::TRIGGERS),
@@ -56,6 +84,8 @@ fn types() -> Value {
         "page_materials": named(it::PAGE_MATERIALS),
         "rep_ranks": named(it::REP_RANKS),
         "honor_ranks": named(it::HONOR_RANKS),
+        // The "Worn in" values the preview can show on a body.
+        "shown_worn": dressed::shown_types().collect::<Vec<_>>(),
     })
 }
 
@@ -72,7 +102,7 @@ fn sources_json(s: &crate::records::items::Sources) -> Value {
 }
 
 impl Kind for Item {
-    const ALSO: &'static [&'static str] = &["damage"];
+    const ALSO: &'static [&'static str] = &["damage", "words", "spell_lines", "set"];
 
     fn extra(rec: &ItemRecord) -> Value {
         json!({
@@ -96,8 +126,8 @@ impl Kind for Item {
         json!({ "items": items, "displays": displays, "types": types() })
     }
 
-    /// `row`: the `item_template` row edited (its patch); `lists`: its contents and disenchant
-    /// table as edited ([`super::lists`]); `lock`: its lock as edited.
+    /// `row`: the `item_template` row edited (its patch); `lists`: its contents, disenchant
+    /// table and random suffixes as edited ([`super::lists`]); `lock`: its lock as edited.
     fn to_save(before: &ItemRecord, after: &Record, args: &Value, sh: &Shared) -> Result<Attachments, String> {
         let row = args["row"].as_u64().unwrap_or(0) as usize;
         if row >= after.rows(TEMPLATE).len() {
@@ -140,6 +170,22 @@ impl Kind for Item {
             display: n("display_id"),
             like,
         })
+    }
+
+    /// The item as edited, worn by the race and sex the page picked (`look`: `{race, sex,
+    /// row}`, `row` the patch row shown); nothing to show for one that isn't worn or held.
+    fn preview(_db: &Db, rec: &Record, look: &Value, sh: &Shared) -> Option<Option<PreviewModel>> {
+        let tables = sh.tables?;
+        let n = |k: &str| look[k].as_u64().unwrap_or(0);
+        Some(rec.rows(TEMPLATE).get(n("row") as usize).and_then(|row| {
+            let item = WornItem {
+                display: record::int(row, "display_id") as u32,
+                inv_type: record::int(row, "inventory_type") as u8,
+                sheath: record::int(row, "sheath") as u8,
+            };
+            let entry = record::int(row, "entry") as u64;
+            Wearer { race: n("race") as u8, sex: n("sex") as u8 }.wearing(&[item], tables, entry)
+        }))
     }
 
     /// The locks it's the key of block its delete (Lock.dbc, which only forge's client side

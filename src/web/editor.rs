@@ -29,6 +29,7 @@ use crate::client::catalog::Catalogs;
 use crate::records::delete::DeletePlan;
 use crate::db::{Db, RecordKind};
 use crate::records::record::Record;
+use crate::world::models::PreviewModel;
 
 use super::preview::{Model, WebPreview};
 use super::lists::WebLists;
@@ -74,8 +75,8 @@ pub trait Kind: RecordKind {
 
     /// The model to show beside the record (`Some(None)`: there is none to show), for kinds
     /// with a live preview. `look`: what the page picked to show when the record alone doesn't
-    /// say (a creature's display); `sig` changes with the record, the look and the catalog.
-    fn preview(_db: &Db, _record: &Record, _look: &Value, _sig: u64, _sh: &Shared) -> Option<Option<(benilla_formats::CreatureModel, f32)>> {
+    /// say (a creature's display, the race an item is shown on).
+    fn preview(_db: &Db, _record: &Record, _look: &Value, _sh: &Shared) -> Option<Option<PreviewModel>> {
         None
     }
 
@@ -135,8 +136,8 @@ pub struct Port<K: Kind> {
     delete: Option<u64>,
     /// The record as last loaded: Save's "before".
     loaded: Option<Arc<K::Loaded>>,
-    /// The page's edited copy, for the preview (and what it hashes to).
-    edit: Option<(u64, Record)>,
+    /// The page's edited copy, for the preview.
+    edit: Option<Record>,
     /// What the page picked to show in the preview (`<name>.preview`'s `look`).
     look: Value,
     /// This port set [`WebPreview::model`] (and clears it when its editor closes).
@@ -231,11 +232,7 @@ impl<K: Kind> Port<K> {
             } else if t.strip_suffix(".preview") == Some(K::NAME) {
                 self.look = m.get("look").cloned().unwrap_or(Value::Null);
                 self.edit = match (&self.loaded, m.get("record").filter(|r| !r.is_null())) {
-                    (Some(loaded), Some(r)) => wire::to_record(r, K::record(loaded)).ok().map(|rec| {
-                        let mut h = DefaultHasher::new();
-                        r.to_string().hash(&mut h);
-                        (h.finish(), rec)
-                    }),
+                    (Some(loaded), Some(r)) => wire::to_record(r, K::record(loaded)).ok(),
                     _ => None,
                 };
             }
@@ -383,21 +380,19 @@ impl<K: Kind> Port<K> {
         let (true, Some(loaded)) = (self.open, &self.loaded) else {
             return self.stop_preview(preview);
         };
-        let (edit_sig, rec) = match &self.edit {
-            Some((sig, rec)) => (*sig, rec),
-            None => (u64::from(K::id(loaded)), K::record(loaded)),
-        };
+        let rec = self.edit.as_ref().unwrap_or_else(|| K::record(loaded));
+        let Some(model) = K::preview(db, rec, &self.look, sh) else { return };
+        // It is built again only when it would look different: another model, or the client's
+        // tables it is drawn from read again.
         let mut h = DefaultHasher::new();
-        (edit_sig, self.look.to_string(), K::catalog_stamp(db), sh.tables.map(|t| t.gen)).hash(&mut h);
+        (model.as_ref().map(PreviewModel::stamp), sh.tables.map(|t| t.gen)).hash(&mut h);
         let sig = h.finish();
-        // What is shown: this record and the display the page picked (another one recenters).
+        // What is shown: this record and what the page picked for it (another one recenters).
         let mut h = DefaultHasher::new();
         (K::NAME, K::id(loaded), self.look.to_string()).hash(&mut h);
         let who = h.finish();
-        if let Some(model) = K::preview(db, rec, &self.look, sig, sh) {
-            preview.model = Some(Model { sig, who, model });
-            self.previewing = true;
-        }
+        preview.model = Some(Model { sig, who, model });
+        self.previewing = true;
     }
 }
 

@@ -49,7 +49,7 @@ impl Plugin for NamesPlugin {
 }
 
 /// `UNIT_NAME_FONT` as the enUS client sets it.
-const UNIT_NAME_FONT: &str = "Fonts\\FRIZQT__.TTF";
+pub(crate) const UNIT_NAME_FONT: &str = "Fonts\\FRIZQT__.TTF";
 /// The bake's pixels per line pitch; it only sets crispness (benilla bakes at 36 too).
 const BAKE_PX: f32 = 36.0;
 /// Transparent margin around a baked block, in pixels, so filtering never clips a glyph.

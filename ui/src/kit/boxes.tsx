@@ -208,6 +208,20 @@ export type Option = { value: number; label: string; hover?: string; color?: str
 /** A dropdown's options from (value, label) pairs, as forge sends its lists. */
 export const options = (pairs: readonly (readonly [number, string])[]): Option[] => pairs.map(([value, label]) => ({ value, label }));
 
+/** A few choices all in sight, as buttons of which one is on (a preview's race, Male │
+ *  Female), `per` to a row. For what is looked at, not stored: a field is a `Choice`. */
+export function OneOf(props: { value: number; options: { value: number; label: string }[]; per: number; onChange: (v: number) => void }) {
+  return (
+    <div className="oneof" style={{ gridTemplateColumns: `repeat(${props.per}, 1fr)` }}>
+      {props.options.map((o) => (
+        <button key={o.value} className={o.value === props.value ? "small on" : "small"} onClick={() => o.value !== props.value && props.onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Every search in forge looks the same: the 🔍 inside the box on the left, a divider, then
  *  what's typed, with just "Search…" until then (where the box sits says what it searches).
  *  A click anywhere on it types; Enter leaves it. `frame` is the whole box (for a popover to
@@ -379,6 +393,9 @@ export function IdBox(props: {
   zero?: string;
   /** Given to the editor ✏ opens, besides the id (the display editor's `from`). */
   openWith?: object;
+  /** Given to the editor "✚ New …" opens, for its wizard to start from (an item set's first
+   *  piece). */
+  newWith?: object;
   /** What it names is edited right here, under the box (a text): no ✏, and "✚ New …" makes
    *  one in place with this. */
   makeHere?: () => void;
@@ -387,7 +404,7 @@ export function IdBox(props: {
   const opener = useOpener();
   const target = props.lookup.target;
   const editor = opener && target.window && !props.makeHere ? target.window : null;
-  const make = props.makeHere ?? (editor ? () => opener!(editor, { create: true }) : null);
+  const make = props.makeHere ?? (editor ? () => opener!(editor, { create: true, ...props.newWith }) : null);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLButtonElement>(null);
   const zero = props.zero ?? "None";

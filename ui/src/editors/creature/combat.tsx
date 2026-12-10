@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { Base, CreatureStats, Line, sameMultiplier, Usual } from "../../data/creatureStats";
-import { float, int, Row, setFloat, setInt } from "../../data/record";
+import { float, int, Row, setFloat } from "../../data/record";
 import { Choice, NumberBox, Option } from "../../kit/boxes";
 import { RC, State } from "./shared";
 
@@ -134,11 +134,6 @@ function Suggest(p: { usual: Usual | null; of: "health" | "damage"; mult: number
       Suggest
     </button>
   );
-}
-
-/** A time the database keeps in milliseconds (an attack speed), typed in seconds. */
-export function Seconds({ c, col }: { c: RC; col: string }) {
-  return <NumberBox decimal min={0} value={int(c.row, col) / 1000} onChange={(v) => c.setRow((r) => setInt(r, col, Math.round(v * 1000)))} />;
 }
 
 /** A multiplier that was on Blizzard's usual stays on it when the creature's level, rank or

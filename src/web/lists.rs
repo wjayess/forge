@@ -63,6 +63,7 @@ pub fn list_json(l: &ListRecord) -> Value {
     json!({
         "kind": l.kind.key,
         "id": l.id,
+        "patch": l.patch,
         "record": wire::record(&l.record),
         "users": l.users.iter().map(user_json).collect::<Vec<_>>(),
         "references": refs.into_iter().map(|(id, items)| json!([id, items])).collect::<Vec<_>>(),

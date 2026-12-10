@@ -19,16 +19,19 @@
 //! - this file: the web view, its messages, who owns the keyboard, the clipboard;
 //! - `editor.rs`: what every editor needs, written once ([`editor::Kind`]); then a file per
 //!   editor that says only what is its own (`display.rs`, `item.rs`, `gameobject.rs`,
-//!   `creature.rs`, `quest.rs`, `faction.rs`, `script.rs`, `text.rs`, `condition.rs`);
+//!   `creature.rs`, `quest.rs`, `faction.rs`, `script.rs`, `text.rs`, `condition.rs`,
+//!   `item_set.rs`, `suffix.rs`, `enchant.rs`, `spell.rs`);
 //! - `lists.rs`, `names.rs`, `pages.rs`, `script.rs`: the lists, the lock, the readable text
 //!   and the scripts edited beside a record, and the names every editor looks ids up in;
 //! - `spawns.rs`: an editor's spawn buttons, and Add spawn's templates;
+//! - `tooltip.rs`: what an item's tooltip asks of the client's files (the game's words, a
+//!   spell's text, a set);
 //! - `shell.rs`, `bar.rs`, `servers.rs`, `minimap.rs`: forge's own windows, the bar and
 //!   status bar, Settings › Servers, the minimap;
 //! - `app.rs`: what the whole page reads (the `app` topic), and who has the pointer and keys;
 //! - `pointer.rs`: the mouse pointer the page asks for (an I-beam over a text box);
-//! - `preview.rs`, `tex.rs`, `assets.rs`: the model view's pictures, the game's own pictures
-//!   as PNGs, and the page's files (forge's protocol);
+//! - `preview.rs`, `tex.rs`, `font.rs`, `assets.rs`: the model view's pictures, the game's
+//!   own pictures as PNGs, its font, and the page's files (forge's protocol);
 //! - `wire.rs`: records as JSON that keeps each value's database type;
 //! - `mac.rs`, `win.rs`: what each system's web view needs.
 
@@ -48,8 +51,13 @@ mod creature;
 mod display;
 mod editor;
 mod faction;
+mod font;
 mod gameobject;
 mod item;
+mod item_set;
+mod enchant;
+mod spell;
+mod suffix;
 mod lists;
 mod minimap;
 mod names;
@@ -63,6 +71,7 @@ mod shell;
 mod spawns;
 mod tex;
 mod text;
+mod tooltip;
 pub mod wire;
 pub use minimap::WebMinimap;
 #[cfg(target_os = "macos")]
@@ -114,17 +123,19 @@ impl Plugin for WebPlugin {
             .init_resource::<gameobject::GoDisplayNames>()
             .init_resource::<creature::CreatureDisplayNames>()
             .init_resource::<quest::WebQuestDrops>()
+            .init_resource::<tooltip::WebTooltip>()
             .configure_sets(Update, editor::WebEditors.after(WebIn).before(WebSend))
             .add_systems(Startup, (app::config_error, open_archives.after(benilla_assets::AssetSet::Open)))
             .add_systems(
                 Update,
                 (
                     (app::drive, app::hotkeys).chain().after(WebIn).before(editor::WebEditors),
-                    (display::sounds, item::calls, names::drive, pages::drive, script::drive, text::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, creature::stats, quest::drops)
+                    (display::sounds, item::calls, tooltip::drive, names::drive, pages::drive, script::drive, text::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, creature::stats, quest::drops)
                         .in_set(editor::WebEditors),
                     // Replies the worker gave ([`crate::db::Db::answer`]), as they come.
                     answers.after(editor::WebEditors).before(WebSend),
-                    (bar::drive, servers::drive, minimap::drive, crate::records::locks::follow_table).in_set(editor::WebEditors),
+                    (bar::drive, servers::drive, minimap::drive, crate::records::locks::follow_table, crate::records::item_sets::follow_table, crate::records::suffixes::follow_table, crate::records::spells::follow_table, crate::records::enchants::follow_table)
+                        .in_set(editor::WebEditors),
                     shell::browse_updates.after(shell::drive).in_set(editor::WebEditors),
                     // The lists are read before the editors save with them.
                     lists::drive.in_set(editor::WebEditors).before(editor::Saves),
@@ -145,6 +156,10 @@ impl Plugin for WebPlugin {
         editor::add::<crate::db::Faction>(app);
         editor::add::<crate::db::Script>(app);
         editor::add::<crate::db::Condition>(app);
+        editor::add::<crate::db::ItemSet>(app);
+        editor::add::<crate::db::Suffix>(app);
+        editor::add::<crate::db::Enchant>(app);
+        editor::add::<crate::db::Spell>(app);
     }
 }
 

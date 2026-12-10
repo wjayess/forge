@@ -1,21 +1,34 @@
 /* forge's look, in one place: every colour and size the UI uses. Components use these
-   classes; nothing else sets colours or sizes. */
+   classes; nothing else sets colours or sizes.
+   The look is Bronze: warm soot surfaces in three depths (wells darkest, then the window,
+   menus lightest), gold for where you are, and titles in the game's own font. What is sunk
+   is a value to change (a text or number box, a dropdown, an id box); what is raised is a
+   button. */
 :root {
-  --bg: #1b1b1b;          /* window fill */
-  --bg-deep: #0a0a0a;     /* boxes, list boxes */
-  --bg-pop: #272727;      /* popovers, menus */
-  --stripe: #161616;
-  --widget: #3c3c3c;      /* buttons */
-  --widget-hover: #4a4a4a;
-  --line: #3c3c3c;
-  --text: #a8a8a8;
-  --strong: #ececec;
-  --weak: #747474;
-  --select: #005c80;
-  --focus: #5cb8f0;       /* the box being typed in or reached with Tab (lighter than a picked row) */
+  --bg: #1e1b18;          /* window fill */
+  --bg-deep: #12100e;     /* wells: boxes, dropdowns, list boxes */
+  --bg-pop: #2a2622;      /* popovers, menus */
+  --stripe: #181512;
+  --well-hover: #1b1815;  /* a dropdown under the mouse */
+  --widget: #3d362e;      /* buttons */
+  --widget-hover: #4b4339;
+  --line: #373027;        /* quieter than a button */
+  --edge: #50473b;        /* a window's own edge */
+  --thumb: #6b6153;       /* a list box's scroll bar */
+  --text: #b3aa9c;
+  --strong: #f2ebdd;
+  --weak: #7c7366;
+  --gold: #e8c268;        /* titles: headings, the open tab's line */
+  --gold-bright: #f5d27a; /* the record's name */
+  --select: #5b4718;      /* a picked row, the open record */
+  --select-dull: #403a31; /* the same without the focus */
+  --focus: #e3b54a;       /* the box being typed in or reached with Tab (brighter than a picked row) */
   --ok: #4caf50;
-  --amber: #f0c85a;
-  --red: #f07864;
+  --amber: #ff9a4a;       /* warnings: orange, so they read apart from the gold */
+  --red: #ef5f4c;
+  /* The page's own face, and the game's (kit/gamefont.ts) for titles: one weight, never bold. */
+  --ui-font: -apple-system, "Segoe UI", system-ui, sans-serif;
+  --game-font: "forge-game", Optima, Candara, var(--ui-font);
   --menu-h: 28px;         /* the bar along the top stays clickable above windows */
   --status-h: 22px;       /* the line along the bottom */
   --label-w: 150px;
@@ -28,7 +41,7 @@
   --value-w: 300px;       /* the most a text box or dropdown grows (a text box: the row's width) */
   --list-w: 300px;
   --lb-most: 360px;       /* the tallest a list box's rows grow before they scroll */
-  font: 13px/1.35 -apple-system, "Segoe UI", system-ui, sans-serif;
+  font: 13px/1.35 var(--ui-font);
   color: var(--text);
   color-scheme: dark;
 }
@@ -37,7 +50,7 @@ html, body, #root { margin: 0; height: 100%; background: transparent; overflow: 
 /* No selectable text (boxes stay editable); no text cursor over labels. */
 * { box-sizing: border-box; user-select: none; -webkit-user-select: none; cursor: default; }
 input, textarea { user-select: text; -webkit-user-select: text; cursor: text; }
-input[type="checkbox"], input[type="range"] { cursor: default; }
+input[type="checkbox"], input[type="range"] { cursor: default; accent-color: var(--focus); }
 
 /* ── Text ── */
 .strong { color: var(--strong); font-weight: 600; }
@@ -64,8 +77,8 @@ button:disabled { opacity: 0.4; }
 /* A box that can't be changed now (its value comes from elsewhere) reads as greyed. */
 .box:disabled { opacity: 0.5; }
 button.small { padding: 1px 6px; font-size: 12px; }
-button.white { background: #fff; color: #000; }
-button.white:hover:not(:disabled) { background: #ddd; }
+button.white { background: var(--strong); color: #1a1612; }
+button.white:hover:not(:disabled) { background: #d9d1c2; }
 button.danger { background: #c8402e; color: #fff; }
 button.danger:hover:not(:disabled) { background: #dc5440; }
 button.icon { background: transparent; padding: 0 2px; color: var(--text); }
@@ -81,7 +94,7 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 }
 .box:focus { border-color: var(--focus); }
 .box.bad { border-color: var(--red); }
-.box.num { width: clamp(var(--num-least), calc(var(--len, 0) * 1ch + 14px), var(--num-most)); flex: none; }
+.box.num { font-variant-numeric: tabular-nums; width: clamp(var(--num-least), calc(var(--len, 0) * 1ch + 14px), var(--num-most)); flex: none; }
 .box.text { width: max(var(--text-least), calc(var(--len, 0) * 1ch + 14px)); max-width: 100%; }
 .box.area { display: block; width: 100%; resize: none; line-height: 1.35; }
 /* The one search box (SearchBox): 🔍 │ what's typed. */
@@ -96,14 +109,16 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 /* No room beside the tabs: it goes under them, on the right. */
 .find { flex: 0 1 200px; min-width: 140px; margin: 0 0 2px auto; }
 .check { gap: 4px; }
-.slider { width: 160px; accent-color: var(--select); }
+.slider { width: 160px; }
+/* A dropdown: a well like any box (a value to change), never a raised button. */
 .choice {
-  border: 1px solid transparent;
+  background: var(--bg-deep); border: 1px solid var(--line);
   display: inline-flex; align-items: center; gap: 6px; justify-content: space-between;
   min-width: var(--choice-least); max-width: var(--value-w); text-align: left;
   /* Narrower than its name, it shrinks and cuts the name with "…" (buttons are flex: none). */
   flex: 0 1 auto;
 }
+button.choice:hover:not(:disabled) { background: var(--well-hover); }
 .choice.amber .cut { color: var(--amber); }
 /* An id box (IdBox): a dropdown with its name, then 📋 and ✏ (44px), as wide as a dropdown's
    least or its name. Where the room is set from outside (a field's value, a list box's fill
@@ -134,7 +149,7 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .menu-group { padding: 4px 6px 1px; color: var(--weak); font-size: 11px; }
 .menu-group:not(:first-child) { margin-top: 3px; border-top: 1px solid var(--line); }
 .help-mark {
-  background: transparent; color: var(--weak); font-size: 10px; font-weight: normal; padding: 0 4px; margin-left: 3px;
+  background: transparent; color: var(--weak); font: 10px var(--ui-font); padding: 0 4px; margin-left: 3px;
   border: 1px solid var(--line); border-radius: 50%; line-height: 13px; height: 15px;
 }
 .help-mark:hover:not(:disabled) { color: var(--strong); background: transparent; border-color: var(--weak); }
@@ -148,7 +163,7 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
   display: flex; flex-direction: column; padding: 10px 16px 8px 10px;
 }
 .window-fill {
-  position: absolute; inset: 0; background: var(--bg); border: 1px solid var(--line);
+  position: absolute; inset: 0; background: var(--bg); border: 1px solid var(--edge);
   border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
 }
 /* A small window (Settings, Find spawn): its own width, as tall as its content or the height
@@ -157,6 +172,7 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .window.small-window > .scroll { flex: 1; }
 .window > :not(.window-fill), .modal > :not(.window-fill) { position: relative; }
 .titlebar { display: flex; justify-content: space-between; align-items: center; padding-bottom: 6px; flex: none; }
+.titlebar > .strong { font: 15px var(--game-font); }
 
 .modal-layer { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; }
 .modal-dim { position: absolute; inset: 0; }
@@ -204,23 +220,61 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .rec.on .rec-id { color: var(--text); }
 
 .header { display: flex; align-items: center; gap: 8px; flex: none; min-height: 28px; }
-.header .name { font-size: 19px; color: var(--strong); }
+.header .name { font: 22px var(--game-font); color: var(--gold-bright); }
 .summary { color: var(--text); margin: 0 0 6px; flex: none; }
 .summary-link:hover { color: var(--strong); text-decoration: underline; }
 .tabs { display: flex; gap: 2px; align-items: flex-end; border-bottom: 1px solid var(--line); margin-bottom: 8px; flex: none; min-width: 0; flex-wrap: wrap; row-gap: 2px; }
-.tab { background: transparent; color: var(--text); border-radius: 3px 3px 0 0; padding: 3px 10px; }
-.tab.on { background: var(--widget); color: var(--strong); }
+/* A tab: its name in the game's font; the open one stands on a gold line. */
+.tab { background: transparent; color: var(--text); font: 14px var(--game-font); border-radius: 0; padding: 3px 10px 4px; margin-bottom: -1px; border-bottom: 2px solid transparent; }
+.tab:hover:not(:disabled) { background: transparent; color: var(--strong); }
+.tab.on { color: var(--strong); border-bottom-color: var(--gold); }
 .detail { flex: 1; display: flex; gap: 12px; min-height: 0; position: relative; }
 /* Room on the left for outlines (a found field, a warning box): a scroll area cuts at its edge. */
 .sections { flex: 1; min-width: 0; padding: 0 6px 0 4px; margin-left: -4px; }
-.with-aside { display: flex; gap: 16px; align-items: flex-start; }
-.with-aside > .grid { flex: 1 1 auto; min-width: 0; }
-.with-aside > .aside { flex: none; }
+/* A section with something beside it (a preview, a tooltip): its fields, its Other and what
+   follows them are the left column, the aside stands beside all of it. Where that would
+   leave the fields too little room for their boxes, the aside goes under them instead. */
+.with-aside { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.with-aside > .beside { flex: 1 1 360px; min-width: 0; }
+.with-aside > .aside { flex: none; margin-left: auto; }
 .preview { flex: none; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+/* What sits beside an item's fields: its tooltip, then the item on a body. */
+.item-aside { display: flex; flex-direction: column; gap: 14px; align-items: flex-end; }
+.worn-picks { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+/* A few choices as buttons, one of them on (dark gold: where you are). */
+.oneof { display: grid; gap: 3px; width: 100%; }
+.oneof > button { padding: 2px 0; }
+.oneof > button.on { background: var(--select); }
+
+/* ── A tooltip as the game draws one (kit/gametip.tsx) ── */
+.helptip { display: flex; gap: 6px; align-items: flex-start; }
+.helptip-side { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.gameicon { flex: none; border: 1px solid #5c5c5c; border-radius: 4px; background: #101010 center / cover no-repeat; }
+.gametip {
+  position: relative; min-width: 180px; max-width: 256px; padding: 9px 11px;
+  font: 12px/1.35 var(--game-font); color: #fff; text-shadow: 1px 1px 0 #000;
+}
+/* Its fill lies inside the frame's line; the frame is the game's art stretched round it. */
+.gametip::before { content: ""; position: absolute; inset: 3px; border-radius: 4px; background: #0d0d1b; }
+.gametip::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  border: 16px solid transparent; border-image: var(--tip-frame) 16 / 16px stretch;
+}
+/* Outside forge there is no art: a plain line where the frame's is. */
+.gametip.plain::after { inset: 3px; border: 1px solid #9a9a9a; border-radius: 5px; border-image: none; }
+.tip-line { position: relative; display: flex; justify-content: space-between; gap: 18px; overflow-wrap: anywhere; }
+.tip-line.title { font-size: 14px; }
+.tip-right { flex: none; }
+.coins { display: inline-flex; gap: 5px; align-items: center; }
+.coins > .row { gap: 2px; }
+.coin-art { flex: none; width: 13px; height: 13px; background-size: 400% 100%; background-repeat: no-repeat; }
+.coins .coin { margin-right: 0; }
 
 /* ── Sections and rows: the label column is exactly --label-w and wraps ── */
-.section { margin-bottom: 14px; }
-.heading { font-size: 14px; font-weight: 600; color: var(--strong); margin: 2px 0 6px; display: flex; align-items: center; }
+.section { margin-bottom: 20px; }
+/* A section's title: gold, in the game's font, with a line out to the right edge. */
+.heading { font: 15px var(--game-font); color: var(--gold); margin: 2px 0 8px; display: flex; align-items: center; gap: 10px; }
+.heading::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .subheading { display: flex; align-items: center; margin: 8px 0 2px; }
 .grid { display: flex; flex-direction: column; gap: 4px; }
 .grid-block { display: flex; flex-direction: column; gap: 2px; margin-bottom: 4px; }
@@ -241,18 +295,19 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 
 /* ── List boxes ── */
 .listbox { border: 1px solid var(--line); border-radius: 4px; background: var(--bg-deep); margin: 8px 0; min-width: 0; max-width: 100%; }
-.lb-head { padding: 3px 6px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+/* Its title and its footer are bands of the window's fill; the rows between are the well. */
+.lb-head { background: var(--bg); border-radius: 3px 3px 0 0; padding: 3px 6px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
 .lb-head > .row { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
 /* No gaps between columns (padding instead), so a click anywhere on a row lands on it. */
 .lb-grid { display: grid; padding: 2px 0; min-width: 0; overflow-x: hidden; overflow-y: auto; max-height: var(--lb-most); }
-.lb-th { color: var(--strong); font-weight: 600; padding: 2px 0 2px 10px; display: flex; }
+.lb-th { color: var(--weak); padding: 2px 0 2px 10px; display: flex; }
 /* Rows past --lb-most scroll inside the box: the headings stay on top, the wheel over the rows
    scrolls them and then the window behind, and the bar's thumb is light enough to see. */
 .lb-grid.lb-scrolls { padding-top: 0; }
 .lb-scrolls > .lb-th, .lb-scrolls > span:first-child { position: sticky; top: 0; z-index: 1; background: var(--bg-deep); }
 .lb-grid::-webkit-scrollbar { width: 10px; }
 .lb-grid::-webkit-scrollbar-track { background: transparent; }
-.lb-grid::-webkit-scrollbar-thumb { background: #6a6a6a; border-radius: 5px; }
+.lb-grid::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 5px; }
 /* Rows out of sight above or below: the rows fade into the box at that edge (under the
    headings at the top), clear of the scroll bar's lane, never taking a click; the footer
    says how many. */
@@ -268,8 +323,8 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .lb-tr > :last-child, .lb-th.last { padding-right: 10px; }
 .lb-tr.odd > * { background: var(--stripe); }
 .lb-tr.picked > * { background: var(--select); color: var(--strong); }
-/* The row a side panel is about, while no row is picked (the reclist's dull blue). */
-.lb-tr.marked > * { background: #3a4a55; color: var(--strong); }
+/* The row a side panel is about, while no row is picked (the reclist's dull fill). */
+.lb-tr.marked > * { background: var(--select-dull); color: var(--strong); }
 /* A side panel beside the rows (the script box's inspector); under them when narrow. */
 .lb-split { container-type: inline-size; }
 .lb-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr); }
@@ -288,13 +343,13 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .lb-td .box.num { --num-least: 44px; }
 .lb-td:not(.lb-fill) .choice { max-width: 200px; }
 .lb-empty, .lb-note { padding: 4px 8px; }
-.lb-foot { display: flex; justify-content: flex-end; gap: 2px; padding: 3px 6px; border-top: 1px solid var(--line); }
+.lb-foot { background: var(--bg); border-radius: 0 0 3px 3px; display: flex; justify-content: flex-end; gap: 2px; padding: 3px 6px; border-top: 1px solid var(--line); }
 
 /* ── The model view: open to forge's 3D preview drawn below the page ── */
-.modelview { position: relative; border-radius: 4px; cursor: grab; flex: none; max-width: 100%; background: #121214; overflow: hidden; }
+.modelview { position: relative; border-radius: 4px; cursor: grab; flex: none; max-width: 100%; background: var(--bg-deep); overflow: hidden; }
 .mv-picture { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .modelview:active { cursor: grabbing; }
-.mv-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #121214; border-radius: 4px; color: var(--weak); cursor: inherit; }
+.mv-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-deep); border-radius: 4px; color: var(--weak); cursor: inherit; }
 
 
 /* ── Money, tags ── */
@@ -340,7 +395,7 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .card { position: fixed; left: 50%; top: calc(var(--menu-h) + 8px); transform: translateX(-50%); min-width: 220px; max-width: 420px; padding: 8px 16px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .card .row { justify-content: center; max-width: 100%; }
 .card > :not(.window-fill) { position: relative; }
-.card-name { font-size: 17px; font-weight: 600; }
+.card-name { font: 18px var(--game-font); }
 
 /* ── The bar along the top, the line along the bottom ── */
 .bar { position: fixed; left: 0; right: 0; top: 0; height: var(--menu-h); z-index: 40; display: flex; align-items: center; gap: 2px; padding: 0 8px; }
@@ -369,7 +424,7 @@ button.bar-button.play-icon svg { display: block; }
 .status-piece { padding: 0 9px; border-right: 1px solid var(--line); }
 .status-piece:last-child { border-right: 0; }
 /* The move / turn / place tool's readout: it only says, and takes no clicks. */
-.tool-hint { position: fixed; left: 50%; bottom: calc(var(--status-h) + 14px); transform: translateX(-50%); z-index: 30; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 14px; background: rgba(16, 16, 16, 0.86); border: 1px solid var(--line); border-radius: 6px; max-width: 90vw; text-align: center; }
+.tool-hint { position: fixed; left: 50%; bottom: calc(var(--status-h) + 14px); transform: translateX(-50%); z-index: 30; pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 14px; background: rgba(18, 16, 14, 0.86); border: 1px solid var(--line); border-radius: 6px; max-width: 90vw; text-align: center; }
 
 /* ── Servers, Changes ── */
 .servers { display: flex; flex-direction: column; gap: 10px; flex: 1; }
@@ -420,7 +475,7 @@ button.start-continue { font-size: 15px; padding: 6px 30px; }
 .save-stop { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--red); font-weight: 700; pointer-events: none; }
 
 /* The record list without the focus (the contents have it): the open record shows dull. */
-.reclist.dull .rec.on { background: #3a4a55; }
+.reclist.dull .rec.on { background: var(--select-dull); }
 
 /* A line lit with ↑ / ↓ (menus, Find spawn, the Changes window). */
 .menu-item.hot { background: var(--widget); }

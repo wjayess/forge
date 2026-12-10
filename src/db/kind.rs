@@ -26,6 +26,8 @@ pub trait RecordKind: Sized + Send + Sync + 'static {
     const NAME: &'static str;
     /// What several are called: "quests".
     const PLURAL: &'static str;
+    /// What one is called where a person reads it, when that isn't [`Self::NAME`]: "item set".
+    const NOUN: &'static str = Self::NAME;
     /// A record as read: its rows, and what its editor shows beside them.
     type Loaded: Send + Sync + 'static;
     /// Every record of the kind: the editor's list, and the names other editors look up.
@@ -69,7 +71,7 @@ pub trait RecordKind: Sized + Send + Sync + 'static {
 }
 
 fn cant_delete<K: RecordKind>() -> HistoryError {
-    HistoryError::Other(format!("a {} can't be deleted here", K::NAME))
+    HistoryError::Other(format!("a {} can't be deleted here", K::NOUN))
 }
 
 /// What a save did.
@@ -279,7 +281,7 @@ impl Session {
         self.history.record(&mut self.conn, label, items).map_err(|e| match e {
             HistoryError::Other(m) if m.contains("changed while") => HistoryError::Other(format!(
                 "the {} changed since it was opened (an undo or redo?). Revert to read it again.",
-                K::NAME
+                K::NOUN
             )),
             e => e,
         })?;
@@ -289,7 +291,7 @@ impl Session {
     fn next_record_id<K: RecordKind>(&mut self) {
         match K::next_id(self) {
             Ok(id) => self.answer::<K>(move |a| a.next_id = Some(id)),
-            Err(e) => self.notice(format!("Next {} id: {e}", K::NAME)),
+            Err(e) => self.notice(format!("Next {} id: {e}", K::NOUN)),
         }
     }
 

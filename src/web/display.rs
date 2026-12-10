@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use crate::db::{Db, Display, NewDisplay};
 use crate::records::displays::{DisplayCatalog, DisplayRecord, SaveAs, EXTRA, INFO};
 use crate::records::record::Record;
+use crate::world::models::PreviewModel;
 
 use super::editor::{Kind, Shared};
 use super::{WebMsgs, WebOut};
@@ -45,12 +46,9 @@ impl Kind for Display {
         Ok(NewDisplay { base: n("base"), model: n("model"), model_label: args["label"].as_str().unwrap_or("copy").to_string() })
     }
 
-    fn preview(db: &Db, rec: &Record, _look: &Value, sig: u64, _sh: &Shared) -> Option<Option<(benilla_formats::CreatureModel, f32)>> {
+    fn preview(db: &Db, rec: &Record, _look: &Value, _sh: &Shared) -> Option<Option<PreviewModel>> {
         let cat = db.catalog::<Display>();
-        Some(rec.rows(INFO).first().and_then(|info| {
-            let w = crate::records::displays::want(&cat, info, rec.rows(EXTRA).first(), sig)?;
-            Some((w.model, w.display_scale))
-        }))
+        Some(rec.rows(INFO).first().and_then(|info| crate::records::displays::want(&cat, info, rec.rows(EXTRA).first())))
     }
 }
 

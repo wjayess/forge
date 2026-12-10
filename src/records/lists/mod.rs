@@ -58,7 +58,8 @@ pub enum User {
     List(&'static str, u32),
     /// A gameobject (entry, name): a quest giver or goober showing a gossip menu.
     Object(u32, String),
-    /// An item (entry, name): one opening into its contents, or disenchanting into a table.
+    /// An item (entry, name): one opening into its contents, disenchanting into a table or
+    /// rolling a suffix list.
     Item(u32, String),
 }
 
@@ -70,6 +71,13 @@ impl User {
             | (User::Object(e, _), Owner::Object)
             | (User::Item(e, _), Owner::Item) => *e == entry,
             _ => false,
+        }
+    }
+
+    /// The entry of the creature, object or item, or the list's id.
+    pub fn id(&self) -> u32 {
+        match self {
+            User::Creature(e, _) | User::Object(e, _) | User::Item(e, _) | User::List(_, e) => *e,
         }
     }
 
@@ -106,6 +114,8 @@ pub type RefItems = Vec<(u32, f64)>;
 pub struct ListRecord {
     pub kind: &'static ListKind,
     pub id: u32,
+    /// The patch the server runs: of rows limited to patches, the ones it reads.
+    pub patch: u32,
     /// Its rows (one part), with the table's new-row template and ranges.
     pub record: Record,
     pub users: Vec<User>,

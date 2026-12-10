@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use mysql::prelude::Queryable;
 use mysql::{Conn, Value};
 
-use crate::client::dbc_table::{id_of, DbcTable, Kind};
+use crate::client::dbc_table::id_of;
 use crate::client::schemas::{DISPLAY_EXTRA, DISPLAY_INFO, MODEL_DATA, NPC_SOUNDS, SOUND_ENTRIES};
 use crate::client::tables;
 use crate::changes::history::{q, History, HistoryError, Item, Row};
@@ -399,19 +399,6 @@ pub fn catalog(
     })
 }
 
-/// A table's typed blank row (the editor's new-row template) and the integer ranges.
-fn dbc_defaults(rec: &mut Record, table: &str, t: &DbcTable) {
-    rec.defaults.insert(table.to_string(), t.blank(0));
-    for (c, k) in &t.columns {
-        let range = match k {
-            Kind::UInt => (0, i64::from(u32::MAX)),
-            Kind::Int => (i64::from(i32::MIN), i64::from(i32::MAX)),
-            _ => continue,
-        };
-        let range = if c == "CreatureModelAlpha" { (0, 255) } else { range };
-        rec.limits.insert((table.to_string(), c.clone()), range);
-    }
-}
 
 /// One display with its humanoid row, its addon rows and who wears it.
 pub fn load(
@@ -429,8 +416,10 @@ pub fn load(
         .cloned()
         .ok_or_else(|| other(format!("there is no display {id}")))?;
     let mut rec = record::load(conn, world, &[(ADDON, "display_id", Value::from(id))])?;
-    dbc_defaults(&mut rec, INFO, &info);
-    dbc_defaults(&mut rec, EXTRA, &extra);
+    tables::describe(&mut rec, INFO, &info);
+    tables::describe(&mut rec, EXTRA, &extra);
+    // Opacity is a byte.
+    rec.limits.insert((INFO.to_string(), "CreatureModelAlpha".to_string()), (0, 255));
     let ext = int(&row, "ExtendedDisplayInfoID") as u32;
     rec.rows_mut(INFO).push(row);
     let ext_row = (ext != 0).then(|| extra.find(ext).cloned()).flatten();
@@ -672,7 +661,7 @@ pub fn display_text(s: &DisplaySummary) -> String {
 }
 
 /// The edited display as the engine resolves one (`CreatureCatalog::model`).
-pub(crate) fn want(cat: &DisplayCatalog, info: &Row, extra: Option<&Row>, sig: u64) -> Option<crate::world::models::PreviewWant> {
+pub(crate) fn want(cat: &DisplayCatalog, info: &Row, extra: Option<&Row>) -> Option<crate::world::models::PreviewModel> {
     let m = cat.models.iter().find(|m| m.id == int(info, "ModelID") as u32)?;
     let scale = match float(info, "CreatureModelScale") as f32 {
         s if s > 0.0 => s,
@@ -693,9 +682,8 @@ pub(crate) fn want(cat: &DisplayCatalog, info: &Row, extra: Option<&Row>, sig: u
             bake_name: some(text(e, "BakeName")),
         }))
         .flatten();
-    Some(crate::world::models::PreviewWant {
-        sig,
-        model: benilla_formats::CreatureModel {
+    Some(crate::world::models::PreviewModel::of(
+        benilla_formats::CreatureModel {
             model_path: m.path.clone(),
             scale: m.scale * scale,
             textures,
@@ -704,8 +692,8 @@ pub(crate) fn want(cat: &DisplayCatalog, info: &Row, extra: Option<&Row>, sig: u
             blood_model: m.blood,
             collision_height: m.collision_height,
         },
-        display_scale: scale,
-    })
+        scale,
+    ))
 }
 
 #[cfg(test)]

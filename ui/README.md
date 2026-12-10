@@ -45,11 +45,15 @@ src/
                       and Blizzard's usual multipliers by rank and level (CreatureStats)
   data/keys.ts        every key forge has (Settings › Keybinds): a new key goes in this list
   kit/                everything every window is made of
-    kit.css           every colour and size (CSS variables at the top)
+    kit.css           every colour and size (CSS variables at the top). The look is Bronze: warm
+                      surfaces, wells for every value and raised buttons, gold for where you are,
+                      titles in the game's font (--game-font), warnings orange (--amber)
+    gamefont.ts       loadGameFont: the game's own font for titles, asked of forge once
     basics.tsx        Surface, Popover, Help (the ?), Named (a name + its ?), Copy (📋), Cut ("…"), Warn, EditMark (✏),
                       Menu + MenuItem + SubMenu (the bar's dropdowns and their fly-outs)
     boxes.tsx         NumberBox, TextBox, Slider, Choice (+ options(pairs); Option.group = headings), IdBox (name ▾ 📋 ✏), Lookup (made with a Target),
-                      MoneyBox (g/s/c), Tags (flags), Check, SearchBox (every search)
+                      MoneyBox (g/s/c), Tags (flags), Check, SearchBox (every search),
+                      OneOf (a few choices as buttons, one on: a preview's race)
     layout.tsx        FieldRow, FieldBlock (name above, full width), Section, Other, Tabs + Find a field,
                       useScrollTo (a part just opened scrolled into view while it fills in)
     listbox.tsx       ListBox + Col: anything holding several things (aside: a panel beside
@@ -62,6 +66,11 @@ src/
     toasts.tsx        notify("…") (Toasts)
     modelview.tsx     the live 3D preview: <Preview help size under? />, placed by the editor
                       (spec.preview = {help, size}: a column; {help, inline}: in a section)
+    body.tsx          a player race's body to show things worn on: <BodyPreview help body onPick />
+                      (the view with the race and Male │ Female buttons), lastBody
+    gametip.tsx       a tooltip as the game draws one: <GameTip lines foot? /> (its frame from
+                      the client's art, its font and colours: TIP), GameIcon, Coins, HelpedTip
+                      (a tooltip with its ? left of it, under its icon)
     signal.ts         Signal: "something changed", told to whoever watches (+ useSignal)
     claim.ts          Claim: the one holder of something right now (+ useClaim)
     keyboard/         every key the page handles
@@ -88,18 +97,24 @@ src/
     Contents.tsx      the summary, tabs, Find a field and the open tab's sections
     fields.tsx        draws a section's fields (number, text, area, choice, id, …), and Advanced;
                       mainRow(table): row / setRow / rowCtx for the editor's main table;
-                      FactionBox
+                      FactionBox; Seconds (a time kept in ms, typed in seconds)
     wizard.tsx        the one-page "✚ New …" wizard: useWizard(key, p) + <Wizard> (its title
                       "New item: 23721 Thunderfury" (wizardTitle), Cancel and ✚ Create are
                       its; an editor gives only its fields and the new one's name)
     links.tsx         ✏ into another editor: openRecord(c, "items", id); <QuestLines>, the
                       "Starts / Ends / … objective" lines of a record's Quests section;
                       <UserLines>, what uses a record (a script's Run by, a text's Used by)
-    slots.tsx         repeated column slots as a list box (damage 1–5, stats 1–10, spells 1–5)
+    slots.tsx         repeated column slots as a list box (damage 1–5, stats 1–10, spells 1–5);
+                      `by`: listed by a number of each slot's (a set's bonuses by piece count);
+                      `aside` / `marked`: an inspector beside the rows (a spell's effects)
+    tipdata.ts        what the client knows of a tooltip, asked of forge once: the game's
+                      words, spell and set text (useTipData), a set's block (setLines); the
+                      spell lines and sets are asked again when forge changes one
     settle.ts         useReading(): "still reading", so a record switches in one go
     delete.tsx        "🗑 Delete …": what goes, what stays, what blocks it; useDeleteBlock
                       (🗑 greyed, its hover saying what blocks it)
-    translations.tsx  a record's Translations (language tabs; the locales row made once typed)
+    translations.tsx  a record's Translations (language tabs; the locales row made once typed;
+                      `column` for a table that names its language columns another way)
     who.tsx           "Who can take it / use it": class and race rows from masks, plus limits
     spawns.tsx        🎯 Go to (GoTo) and the 🎯 N spawns / ✚ Place one line
     order.ts          keepOrder(): a list box's lines stay put when one changes (masks, several tables)
@@ -111,6 +126,8 @@ src/
                       question, listsAttachment, what blocks Save
     loot.tsx          loot rows (LootBox): Suggest, groups, shared drop lists opened under a row
     weapons.tsx       a creature's weapon sets (main / off / ranged, chance with several)
+    suffixes.tsx      an item's random suffixes (SuffixesBox): a suffix and its chance per
+                      row, its share of the rows the server reads
     source.tsx        what the lock and the text share: Custom │ Shared…, the shared questions,
                       setting their own aside (useSource)
     pages.tsx         readable text in place: a row per page, its languages (PagesBox)
@@ -138,7 +155,23 @@ src/
     <kind>/wizard.tsx ✚ New …
     <kind>/<tab>.tsx  what a tab draws that isn't a plain field
     display/          the display editor (the worked example: the smallest)
-    item/             + general, stats, contents
+    item/             + general, stats, contents; tooltip (the record as the game's tooltip
+                      lines, its words from editor/tipdata.ts), worn (the item on a race's
+                      body: the kit's BodyPreview)
+    itemset/          + pieces (the Pieces and Bonuses list boxes), aside (the set's block
+                      of a tooltip, the whole set worn); saved to the client's ItemSet table
+                      and each piece's own Set together
+    suffix/           + parts (the Enchantments box, the suffix on a tooltip, the items that
+                      can roll it); a row of the client's ItemRandomProperties table
+    enchant/          + parts (the Effects box, what gives it); what an effect's numbers
+                      mean is in its shared.tsx; a row of the client's SpellItemEnchantment
+                      table
+    spell/            + kinds (what each kind of effect and aura is called and which values
+                      it has: a new kind is a line there), serverNames (every kind by the
+                      server's name, generated), effects (the Effects box: a line per effect
+                      and the marked one's values beside them), tooltip (the spell's tooltip
+                      as the game writes it, filled in by forge from the edited row); the
+                      server's spell_template row, saved to the client's Spell table too
     gameobject/       + interactions (a type's settings from forge's go types), loot, quests
     creature/         + general, drops, interactions, preview
     faction/          + reputation (starting standing), templates (how the world reacts);
@@ -332,7 +365,14 @@ helpers in `data/record.ts` rather than touching them by hand.
   picture (`<forge>/preview`) and paints it, so it scrolls and sits under prompts like
   anything else. A changed look replaces the picture in place.
 - The game's own pictures come as PNGs from `<forge>/tex/<path in the MPQs>` (`?s=64` = no
-  larger than 64 px): the minimap's tiles, the loading screen.
+  larger than 64 px): the minimap's tiles, the loading screen, an item's icon, the
+  tooltip's frame and coins.
+- A section's `aside` (a preview, a tooltip) sits top right beside everything else the
+  section draws (its fields, its Other, its `after`), and goes under them when the window
+  leaves them too little room (`.with-aside`).
+- The game's own font comes from `<forge>/font/name` (`kit/gamefont.ts` → `--game-font`):
+  record names, headings, tabs and window titles. It has one weight, so never bold it;
+  outside forge (`npm run dev`) a look-alike face shows.
 - It doesn't behave like a web page: no right-click menu (except under `npm run dev`, for
   Inspect Element), no autocorrect, spell check or smart quotes in boxes (`PLAIN` on every
   typing box).

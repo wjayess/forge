@@ -11,11 +11,14 @@ import { listsAttachment } from "../../lists/attached";
 import { lockAttachment } from "../../lists/lock";
 import { PAGES_HELP, PagesBox, pagesAttachment } from "../../lists/pages";
 import { scriptsAttachment } from "../../lists/scripts";
+import { SuffixesBox } from "../../lists/suffixes";
 import { textsAttachment } from "../../lists/text";
 import { ComesFrom, Contents } from "./contents";
 import { SoundButton, WhoCanUse } from "./general";
-import { DAMAGE_N, Extra, isWeapon, LOCALES, Names, RC, row, setRow, State, T } from "./shared";
+import { DAMAGE_N, Extra, host, isWeapon, LOCALES, Names, RC, row, setRow, State, T } from "./shared";
 import { DAMAGE, PerSecond, SPELLS, STATS, UseLines } from "./stats";
+import { ItemTip } from "./tooltip";
+import { WORN_HELP, wornLook, WornPreview } from "./worn";
 import { NewItem } from "./wizard";
 
 export const money = (col: string) => (c: RC) => (
@@ -39,6 +42,12 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
           {
             title: "General",
             table: T,
+            aside: (c) => (
+              <div className="item-aside">
+                <ItemTip c={c} n={n} st={st} />
+                <WornPreview c={c} n={n} />
+              </div>
+            ),
             fields: [
               { kind: "text", col: "name", label: "Name", help: "What players see in bags, tooltips, chat links and loot windows. It shows in the colour of its quality." },
               {
@@ -56,7 +65,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                   const cl = int(c.row, "class");
                   const subs = n.subs(cl);
                   return (
-                    <span className="row">
+                    <span className="row wrap">
                       <Choice
                         value={cl}
                         options={n.classOptions}
@@ -270,24 +279,28 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
               if (!ref) return null;
               const rc: RC = { ...c, table: T, row: ref.row, setRow: (fn) => setRow(c, fn) };
               return (
-                <SlotsBox
-                  s={STATS}
-                  c={rc}
-                  fill={(r, k) => {
-                    // Stamina +1 to start with: both can be changed in the row.
-                    setInt(r, `stat_type${k}`, t.stats[0]?.[0] ?? 0);
-                    setInt(r, `stat_value${k}`, 1);
-                  }}
-                  cells={(k) => {
-                    const lim = c.loaded.record.limits[`${T}.stat_value${k}`] ?? [-32768, 32767];
-                    return [
-                      <NumberBox key="v" value={int(ref.row, `stat_value${k}`)} min={lim[0]} max={lim[1]} onChange={(v) => rc.setRow((r) => setInt(r, `stat_value${k}`, v))} />,
-                      <Choice key="s" value={int(ref.row, `stat_type${k}`)} options={options(t.stats)} onChange={(v) => rc.setRow((r) => setInt(r, `stat_type${k}`, v))} />,
-                    ];
-                  }}
-                />
+                <>
+                  <SlotsBox
+                    s={STATS}
+                    c={rc}
+                    fill={(r, k) => {
+                      // Stamina +1 to start with: both can be changed in the row.
+                      setInt(r, `stat_type${k}`, t.stats[0]?.[0] ?? 0);
+                      setInt(r, `stat_value${k}`, 1);
+                    }}
+                    cells={(k) => {
+                      const lim = c.loaded.record.limits[`${T}.stat_value${k}`] ?? [-32768, 32767];
+                      return [
+                        <NumberBox key="v" value={int(ref.row, `stat_value${k}`)} min={lim[0]} max={lim[1]} onChange={(v) => rc.setRow((r) => setInt(r, `stat_value${k}`, v))} />,
+                        <Choice key="s" value={int(ref.row, `stat_type${k}`)} options={options(t.stats)} onChange={(v) => rc.setRow((r) => setInt(r, `stat_type${k}`, v))} />,
+                      ];
+                    }}
+                  />
+                  <SuffixesBox h={host(c, n, st)} row={ref.row} suffixes={st.dbc.suffixes} setColumn={(id) => rc.setRow((r) => setInt(r, "random_property", id))} />
+                </>
               );
             },
+            find: ["Random suffix"],
           },
         ],
       },
@@ -363,11 +376,19 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                 },
               },
               {
-                kind: "id",
-                col: "set_id",
+                kind: "custom",
                 label: "Set",
-                help: "The item set it belongs to (ItemSet.dbc): wearing several pieces of the set gives its set bonuses. 0 = none.",
-                lookup: st.dbc.itemSets,
+                help: "The item set it belongs to: wearing several pieces of the set gives its bonuses. Saving also adds it to that set's pieces (at the end; their order is set in the item set editor) and takes it out of the set it was in. 0 = none.",
+                draw: (c) => (
+                  <span className="row">
+                    <IdBox
+                      value={int(c.row, "set_id")}
+                      lookup={st.dbc.itemSets}
+                      onChange={(v) => c.setRow((r) => setInt(r, "set_id", v))}
+                      newWith={{ piece: c.loaded.id }}
+                    />
+                  </span>
+                ),
               },
               {
                 kind: "int",
@@ -396,14 +417,6 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
                 label: "Pet food",
                 help: "What a hunter's pet eats it as (meat, fish, cheese, bread, fungus, fruit, raw meat, raw fish). None = pets won't eat it.",
                 options: options(t.foods),
-              },
-              {
-                kind: "id",
-                col: "random_property",
-                lookup: st.world.suffixes,
-                rare: true,
-                label: "Random suffix",
-                help: 'A list of random suffixes ("of the Bear" and so on, an item_enchantment_template id), named by its first ones: when it drops it gets one of the list\'s suffixes and their stats. 0 = none.',
               },
             ],
           },
@@ -465,6 +478,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
 
     parse: (raw): Loaded<Extra> => ({ ...raw, record: fromWire(raw.record) }),
     name: (c) => text(row(c) ?? {}, "name"),
+    preview: { help: WORN_HELP, inline: true, look: (c) => wornLook(c, n) },
     color: (c) => n.quality.get(int(row(c) ?? {}, "quality"))?.color,
     summary: (c) => {
       const r = row(c);

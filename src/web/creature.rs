@@ -22,6 +22,7 @@ use crate::db::{Creature, CreatureSave, Db};
 use crate::records::lists::Owner;
 use crate::records::lists;
 use crate::records::record::Record;
+use crate::world::models::PreviewModel;
 
 use super::editor::{stamp, Kind, Shared};
 use super::{lists::to_saves, WebMsgs, WebOut};
@@ -111,12 +112,12 @@ impl Kind for Creature {
 
     /// The display the page picked (`look`: its id, one of the creature's displays), from the
     /// tables the world draws creatures with.
-    fn preview(_db: &Db, _rec: &Record, look: &Value, _sig: u64, sh: &Shared) -> Option<Option<(benilla_formats::CreatureModel, f32)>> {
+    fn preview(_db: &Db, _rec: &Record, look: &Value, sh: &Shared) -> Option<Option<PreviewModel>> {
         let tables = sh.tables?;
         let id = look.as_u64().unwrap_or(0) as u32;
         Some((id != 0).then(|| tables.creatures.model(id)).flatten().filter(|m| m.scale > 0.0).map(|m| {
             let own = tables.creatures.display_scale(id).unwrap_or(1.0);
-            (m, own)
+            PreviewModel::of(m, own)
         }))
     }
 }

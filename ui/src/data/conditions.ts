@@ -13,7 +13,7 @@ import { useMemo } from "react";
 import { useTopic } from "../bridge";
 import { Lookup, Option } from "../kit/boxes";
 import { CLASS_BITS, RACE_BITS } from "./classes";
-import { useCreatureNames, useDbcNames, useItemNames, useQuestNames, useWorldNames } from "./names";
+import { useCreatureNames, useDbcNames, useItemNames, useObjectNames, useQuestNames, useWorldNames } from "./names";
 import { TARGETS } from "./targets";
 
 /** One value a type reads: its column, label, kind (types.rs says what kinds mean) and ?. */
@@ -160,7 +160,7 @@ export function useConditionNames(): Names {
   const items = useItemNames();
   const quests = useQuestNames();
   const creatures = useCreatureNames();
-  const objects = useTopic<[number, string][]>("names.objects");
+  const objects = useObjectNames();
   const world = useWorldNames();
   return useMemo(
     () => ({
@@ -173,7 +173,7 @@ export function useConditionNames(): Names {
       item: items,
       quest: quests,
       creature: creatures,
-      object: new Lookup(objects ?? [], TARGETS.gameobject),
+      object: objects,
     }),
     [dbc, items, quests, creatures, objects, world],
   );

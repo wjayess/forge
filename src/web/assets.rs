@@ -2,7 +2,7 @@
 //! needed beside the binary), served to the web view as `forge://localhost/…`; the same
 //! protocol hands the page what forge draws for it (`/preview`: the model preview's picture)
 //! and the game's own pictures (`/tex/…`, [`super::tex`]; `/minimap/<map>`,
-//! [`super::minimap::Overviews`]).
+//! [`super::minimap::Overviews`]) and font (`/font/name`, [`super::font`]).
 
 use std::borrow::Cow;
 
@@ -53,6 +53,10 @@ pub fn respond(req: &Request<Vec<u8>>, served: &super::Served, respond: impl FnO
             Ok(map) => served.minimaps.want(&served.archives, map, Some(Box::new(respond))),
             Err(_) => respond(super::tex::answer(404, "text/plain", b"which map?".to_vec())),
         };
+    }
+    // The font the game writes names in.
+    if path == "font/name" {
+        return super::font::respond(&served.archives, respond);
     }
     let path = if path.is_empty() { "index.html" } else { path };
     respond(match FILES.iter().find(|(p, _)| *p == path) {

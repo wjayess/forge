@@ -56,6 +56,10 @@ const EDITORS: [string, string, string][] = [
   ["Creatures", "creatures", "NPCs and monsters: who they are, how they fight, what they drop, what they say"],
   ["Gameobjects", "gameobjects", "Chests, doors, quest objects, herbs and veins"],
   ["Items", "items", "Everything a player can carry"],
+  ["Item sets", "itemsets", "Sets of items: their pieces, and what wearing several gives"],
+  ["Random suffixes", "suffixes", 'What an item can drop with after its name ("of the Owl"), and what each gives'],
+  ["Enchantments", "enchants", 'What a random suffix or an enchanting spell puts on an item ("+3 Intellect")'],
+  ["Spells", "spells", "What is cast: by players, creatures, items and enchantments"],
   ["Quests", "quests", "Quests: who gives them, what they ask, what they give"],
   ["Displays", "displays", "Creature looks: model, skins, humanoid look, voice, sizes"],
   ["Factions", "factions", "Who sides with whom: names, reputation, friends and enemies"],
@@ -85,7 +89,7 @@ function WindowsMenu() {
     <Menu label="Windows" hover="The editors, the minimap and forge's settings" width={220}>
       {(close) => (
         <>
-          <SubMenu label="Editors" hover="Creatures, gameobjects, items, quests, displays, factions, scripts and conditions" width={200}>
+          <SubMenu label="Editors" hover="Creatures, gameobjects, items, item sets, quests, displays, factions, scripts and conditions" width={200}>
             {EDITORS.map(([label, window, hover]) => (
               <MenuItem key={window} label={label} hover={hover} onPick={() => (close(), void openWindow(window))} />
             ))}

@@ -22,7 +22,7 @@ use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use serde_json::{json, Value};
 use wry::http::Response;
 
-use crate::world::models::{ModelPreview, PreviewStatus, PreviewWant};
+use crate::world::models::{ModelPreview, PreviewModel, PreviewStatus, PreviewWant};
 
 use super::{WebMsgs, WebOut};
 
@@ -33,8 +33,8 @@ pub struct Model {
     pub sig: u64,
     /// What is shown (the record and the display picked for it): another one recenters the view.
     pub who: u64,
-    /// The model and its display's own scale; `None` = nothing to show ("No model to show").
-    pub model: Option<(benilla_formats::CreatureModel, f32)>,
+    /// `None` = nothing to show ("No model to show").
+    pub model: Option<PreviewModel>,
 }
 
 /// Frames the model has been drawn before its picture is read (the frame it stands, and one
@@ -180,7 +180,7 @@ pub fn drive(
     if let (Some(model), Some((px, _))) = (&web.model, web.view) {
         let sig = model.sig;
         let s = preview.show(sig, model.who, px, || {
-            model.model.clone().map(|(model, display_scale)| PreviewWant { sig, model, display_scale })
+            model.model.clone().map(|model| PreviewWant { sig, model })
         });
         // While a changed look is put together the last picture stays (the preview's camera
         // rests until the new model stands), so the model changes in place instead of

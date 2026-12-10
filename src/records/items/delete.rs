@@ -1,8 +1,9 @@
 //! Deleting an item (its template), from the item editor. The creature delete's rules
 //! ([`crate::records::creatures::delete`]), for items:
 //! - nothing may point at it afterwards: the rows keyed to its entry go (template rows,
-//!   translations, its use targets, its forbidden-item rows, its own contents), and so does its
-//!   disenchant table, never one another item uses (kept and named);
+//!   translations, its use targets, its forbidden-item rows, its own contents), and so do its
+//!   disenchant table and its random suffix list, never one another item uses (kept and
+//!   named);
 //! - the red Confirm takes it out of loot tables, vendors and shared
 //!   vendor lists, weapon sets (that hand emptied), quests (the slot goes, later ones move up)
 //!   and faction changes;
@@ -10,9 +11,9 @@
 //!   taking it, a condition, a spell making it or using it as a reagent or tool
 //!   (`spell_template`, the server's copy of the spells), a spell effect change and a lock
 //!   it's the key of (Lock.dbc, checked by the editor: [`lock_blockers`]) only block (Cancel);
-//! - the quest it starts, its page text and its random suffixes stay (a note says when the
-//!   quest is left with no starter); copies test characters hold are the server's to clear
-//!   (it drops unknown items from a character at login).
+//! - the quest it starts and its page text stay (a note says when the quest is left with no
+//!   starter); copies test characters hold are the server's to clear (it drops unknown items
+//!   from a character at login).
 //!
 //! One history entry, so one undo puts everything back.
 
@@ -354,19 +355,18 @@ pub fn plan(
         }
     }
 
-    // Its disenchant table (any of its patch rows).
-    if crate::records::sql::has_column(conn, world, "item_template", "disenchant_id")? {
+    // Its disenchant table and its random suffix list (any of its patch rows).
+    let names = lists::list_names(names).unwrap_or_default();
+    for kind in [&lists::DISENCHANT, &lists::SUFFIXES] {
+        let Some(column) = kind.item_column() else { continue };
+        if !crate::records::sql::has_column(conn, world, "item_template", column)? {
+            continue;
+        }
         let ids: Vec<u32> = conn.exec(
-            format!(
-                "SELECT DISTINCT `disenchant_id` FROM {}.`item_template` WHERE `entry` = ? \
-                 AND `disenchant_id` > 0 ORDER BY `disenchant_id`",
-                q(world)
-            ),
+            format!("SELECT DISTINCT {c} FROM {}.`item_template` WHERE `entry` = ? AND {c} > 0 ORDER BY {c}", q(world), c = q(column)),
             (entry,),
         )?;
-        let names = lists::list_names(names).unwrap_or_default();
         for id in ids {
-            let kind = &lists::DISENCHANT;
             let l = lists::load(conn, world, patch, kind, id)?;
             let shared_with: Vec<String> =
                 l.users.iter().filter(|u| !u.is(Owner::Item, entry)).map(|u| u.text()).collect();
@@ -393,7 +393,7 @@ pub fn lock_blockers(cat: &crate::client::catalog::Catalogs, entry: u32) -> Vec<
         .collect()
 }
 
-/// The items that delete the item (and a disenchant table only it uses; with `fix`, what
+/// The items that delete the item (and a disenchant table or suffix list only it uses; with `fix`, what
 /// the red Confirm takes away).
 pub fn items(conn: &mut Conn, world: &str, plan: &DeletePlan, fix: bool) -> Result<Vec<Item>, HistoryError> {
     delete_items(conn, world, plan, OWNED, fix)

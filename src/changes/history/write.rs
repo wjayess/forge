@@ -45,19 +45,19 @@ impl History {
         self.write_client(&client)
     }
 
-    /// Client tables: each changed table read, its rows put or taken out, and written back
-    /// into forge's patch and the server's copy.
+    /// Client tables: each changed table read as its bytes, its rows put or taken out, and
+    /// written back into forge's patch and the server's copy.
     pub(super) fn write_client(&mut self, items: &[(&Item, Dir)]) -> HResult<()> {
         if items.is_empty() {
             return Ok(());
         }
         let client = self.client()?;
-        let mut tables: Vec<(&'static crate::client::dbc_table::Schema, crate::client::dbc_table::DbcTable)> = Vec::new();
+        let mut tables: Vec<(&'static crate::client::dbc_table::Schema, crate::client::dbc_file::DbcFile)> = Vec::new();
         for (item, dir) in items {
             let schema = schemas::schema_of(&item.table)
                 .ok_or_else(|| HistoryError::Other(format!("forge doesn't edit the client's {}", item.table)))?;
             if !tables.iter().any(|(s, _)| s.file == schema.file) {
-                tables.push((schema, client.read(schema).map_err(other)?));
+                tables.push((schema, client.file(schema).map_err(other)?));
             }
             let (_, t) = tables.iter_mut().find(|(s, _)| s.file == schema.file).expect("just added");
             let (origin, target) = match dir {
@@ -71,10 +71,10 @@ impl History {
                 }
             }
             if let Some(row) = target {
-                t.put(row.clone());
+                t.put(row);
             }
         }
-        let refs: Vec<(&crate::client::dbc_table::Schema, &crate::client::dbc_table::DbcTable)> = tables.iter().map(|(s, t)| (*s, t)).collect();
+        let refs: Vec<(&crate::client::dbc_table::Schema, &crate::client::dbc_file::DbcFile)> = tables.iter().map(|(s, t)| (*s, t)).collect();
         client.write(&refs).map_err(other)
     }
 

@@ -4,10 +4,16 @@
 // `used` columns differs from the table's default, or it was just added (kept in the editor's
 // `side`, key "shown", until the record is read again). A slot can carry marks of the editor's
 // own (`markSlot`: a quest's "Use object" with nothing picked yet); they move with the slot.
+//
+// The rows are in slot order, or by a number of each slot's (`by`: a set's bonuses by how
+// many pieces they need, whichever slots they're stored in). Listed so, a row keeps its place
+// while the record is edited (editor/order.ts) and a new one goes to the end, until the
+// record is read again.
 
-import type { ReactNode } from "react";
+import { ReactNode, useEffect } from "react";
 import { Row, sameRow } from "../data/record";
 import { Col, ListBox } from "../kit/listbox";
+import { keepOrder } from "./order";
 import type { RowCtx } from "./spec";
 
 export type Slots = {
@@ -38,10 +44,33 @@ export function usedSlots(s: Slots, c: RowCtx<any>): number[] {
   return out;
 }
 
-/** The list box. `cells(k)` draws slot k's cells; `fill(row, k)` sets a slot + just took. */
-export function SlotsBox(p: { s: Slots; c: RowCtx<any>; cells: (k: number) => ReactNode[]; fill?: (row: Row, k: number) => void; header?: ReactNode }) {
+/** The list box. `cells(k)` draws slot k's cells; `fill(row, k)` sets a slot + just took;
+ *  `by(k)` lists the rows by that number instead of by slot; `note` is a line under them. */
+export function SlotsBox(p: {
+  s: Slots;
+  c: RowCtx<any>;
+  cells: (k: number) => ReactNode[];
+  fill?: (row: Row, k: number) => void;
+  by?: (k: number) => number;
+  header?: ReactNode;
+  note?: ReactNode;
+  /** Drawn beside the rows (an inspector of the row `marked`, counted from 0), and what to
+   *  do when the picked rows change or + has just taken slot `k`: the kit's `ListBox`'s. */
+  aside?: ReactNode;
+  marked?: number;
+  onPicked?: (picked: number[]) => void;
+  onAdded?: (k: number) => void;
+}) {
   const { s, c } = p;
   const used = usedSlots(s, c);
+  const order = keepOrder(c, s.title, p.by ? [...used].sort((a, b) => p.by!(a) - p.by!(b) || a - b) : used, String);
+  const shown = p.by ? order.lines : used;
+  // Rows listed by a number of theirs stay where they are once shown: typing another
+  // number into one doesn't move it.
+  const pinned = !p.by || c.side[`order/${s.title}`] !== undefined;
+  useEffect(() => {
+    if (!pinned) order.move((key) => key);
+  });
   const free = [...Array(s.n).keys()].map((i) => i + 1).find((k) => !used.includes(k));
   const d = c.rec.defaults[c.table] ?? {};
   return (
@@ -50,16 +79,25 @@ export function SlotsBox(p: { s: Slots; c: RowCtx<any>; cells: (k: number) => Re
       help={s.help}
       header={p.header}
       columns={s.columns}
-      rows={used.map((k) => p.cells(k))}
+      rows={shown.map((k) => p.cells(k))}
+      note={p.note}
+      aside={p.aside}
+      marked={p.marked}
+      onPicked={p.onPicked}
       addOff={free === undefined ? s.full : undefined}
       onAdd={() => {
         if (free === undefined) return;
         c.setSide("shown", (o: string[] | undefined) => [...(o ?? []), `${s.title}/${free}`]);
+        if (p.by) order.move((key) => key, [String(free)]);
         if (p.fill) c.setRow((r) => p.fill!(r, free));
+        p.onAdded?.(free);
       }}
-      onRemove={(is) =>
+      onRemove={(is) => {
+        const gone = is.map((i) => shown[i]).sort((a, b) => b - a);
+        // Each slot left moves up by the removed ones before it, and its row with it.
+        if (p.by) order.move((key) => (gone.includes(Number(key)) ? null : String(Number(key) - gone.filter((k) => k < Number(key)).length)));
         // Highest first: later slots move up one each time; the last takes the defaults.
-        is.map((i) => used[i]).forEach((k) => {
+        gone.forEach((k) => {
           c.setRow((r) => {
             for (let j = k; j <= s.n; j++) {
               for (const pre of s.cols) {
@@ -80,8 +118,8 @@ export function SlotsBox(p: { s: Slots; c: RowCtx<any>; cells: (k: number) => Re
                 return t === s.title && Number(n) > k ? [t, Number(n) - 1, ...mark].join("/") : x;
               }),
           );
-        })
-      }
+        });
+      }}
     />
   );
 }

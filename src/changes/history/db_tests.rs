@@ -419,7 +419,7 @@ fn a_client_table_row_is_changed_undone_and_made_again() {
     assert!(folder.join("client").join("Lock").join("7.toml").is_file());
     assert_eq!(client.read(&LOCK).unwrap().find(7), Some(&lock));
     let copy = server.join("5875").join("dbc").join("Lock.dbc");
-    assert_eq!(std::fs::read(&copy).unwrap(), client.read(&LOCK).unwrap().to_bytes(), "the server reads the same table");
+    assert_eq!(std::fs::read(&copy).unwrap(), client.file(&LOCK).unwrap().to_bytes(), "the server reads the same table");
 
     let mut harder = lock.clone();
     crate::records::record::set_int(&mut harder, "Skill0", 75);

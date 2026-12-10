@@ -70,6 +70,9 @@ pub struct Pending {
     /// An item's texture, bound to the model's object (type 2) batches.
     object_texture: Option<String>,
     npc: Option<NpcAppearance>,
+    /// The cloak a humanoid wears (an `ItemDisplayInfo` id), 0 for none: only a body dressed
+    /// for the preview has one (NPCs have no cloak column).
+    cloak: u32,
     /// A humanoid's composited body, filled in when its composite lands.
     body_override: Option<Handle<Image>>,
     item_visual: i32,
@@ -218,6 +221,7 @@ fn resolve(key: &DisplayKey, ctx: &mut Resolve) -> Option<Pending> {
         skins: Default::default(),
         object_texture: None,
         npc: None,
+        cloak: 0,
         body_override: None,
         item_visual: 0,
         display_scale: 1.0,
@@ -243,8 +247,12 @@ fn resolve(key: &DisplayKey, ctx: &mut Resolve) -> Option<Pending> {
     };
     match key {
         DisplayKey::Preview(g) => {
-            let (gen, m, display_scale) = tables.preview.clone()?;
-            (gen == *g && m.scale > 0.0).then(|| creature(m, display_scale, ctx))
+            let (gen, shown) = tables.preview.clone()?;
+            (gen == *g && shown.model.scale > 0.0).then(|| {
+                let mut p = creature(shown.model, shown.display_scale, ctx);
+                p.cloak = shown.cloak;
+                p
+            })
         }
         DisplayKey::Creature(id) => {
             let m = tables.creatures.model(*id).filter(|m| m.scale > 0.0)?;
@@ -330,7 +338,12 @@ struct NpcLook {
     body: Option<Handle<Image>>,
     hair: Option<Handle<Image>>,
     skin_extra: Option<Handle<Image>>,
+    /// The cloak's cloth, drawn on the body's cape batches.
+    cape: Option<Handle<Image>>,
 }
+
+/// Where a cloak's cloth is: its display's first texture, in this folder.
+const CAPE_DIR: &str = "Item\\ObjectComponents\\Cape";
 
 /// The worn armour's ItemDisplayInfo rows by body slot (shirt … tabard), from the
 /// `CreatureDisplayInfoExtra` columns 2..=9.
@@ -360,6 +373,9 @@ fn npc_look(
         equip.bodyslots[i] = row.map(|r| r.geoset_groups);
     }
     equip.forearm_dressed = benilla_formats::forearm_dressed(&worn);
+    // A cloak picks its shape by its display's first geoset group.
+    let cloak = tables.items.as_ref().filter(|_| p.cloak != 0).and_then(|items| items.get(p.cloak));
+    equip.cloak = cloak.map(|c| c.geoset_groups[0]);
     if npc.equipment[0] != 0 {
         equip.helm_vis = tables
             .items
@@ -385,11 +401,13 @@ fn npc_look(
     let skin_extra = sections
         .and_then(|s| s.skin_extra_texture(npc.race, npc.sex, npc.skin))
         .map(load);
+    let cape = cloak.and_then(|c| c.model_texture[0].as_deref()).map(|name| server.load(skin_url(CAPE_DIR, name)));
     Some(NpcLook {
         visible,
         body,
         hair,
         skin_extra,
+        cape,
     })
 }
 
@@ -627,8 +645,8 @@ fn submesh_texture(
             CharSkinSlot::Body => return look.body.clone(),
             CharSkinSlot::Hair => return look.hair.clone(),
             CharSkinSlot::SkinExtra => return look.skin_extra.clone(),
-            // A cape: NPCs have no cloak column.
-            CharSkinSlot::Object => return None,
+            // A cape: only a body dressed for the preview wears one.
+            CharSkinSlot::Object => return look.cape.clone(),
         }
     }
     match (&sub.texture, sub.skin_slot) {

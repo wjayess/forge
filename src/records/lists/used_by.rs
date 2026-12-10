@@ -69,9 +69,9 @@ fn users_of(
         return Ok(out);
     }
     if kind.for_items() {
-        // Contents: the item with that entry; a disenchant table: items naming it.
-        let column = if kind.key == ITEM_LOOT.key { "entry" } else { "disenchant_id" };
-        for (id, items) in item_users(conn, world, patch, column)? {
+        // Contents: the item with that entry; a disenchant table or suffix list: items
+        // naming it.
+        for (id, items) in item_users(conn, world, patch, kind.item_column().unwrap_or("entry"))? {
             if wanted(id) {
                 out.insert(id, items.into_iter().map(|(e, n)| User::Item(e, n)).collect());
             }
@@ -128,7 +128,8 @@ fn users_of(
     Ok(out)
 }
 
-/// Items by a column's value (`entry` or `disenchant_id`; effective rows), as (entry, name).
+/// Items by a column's value (`entry`, `disenchant_id`, `random_property`; effective rows),
+/// as (entry, name).
 pub(super) fn item_users(
     conn: &mut Conn,
     world: &str,
@@ -136,7 +137,7 @@ pub(super) fn item_users(
     column: &str,
 ) -> Result<HashMap<u32, Vec<(u32, String)>>, HistoryError> {
     let mut out: HashMap<u32, Vec<(u32, String)>> = HashMap::new();
-    if !crate::records::sql::has_column(conn, world, "item_template", "disenchant_id")? {
+    if !crate::records::sql::has_column(conn, world, "item_template", column)? {
         return Ok(out);
     }
     let rows: Vec<(u32, i64, Option<String>)> = conn.exec(
@@ -283,8 +284,7 @@ pub fn index(
             }
         }
     } else if kind.for_items() {
-        let column = if kind.key == ITEM_LOOT.key { "entry" } else { "disenchant_id" };
-        for (id, items) in item_users(conn, world, patch, column)? {
+        for (id, items) in item_users(conn, world, patch, kind.item_column().unwrap_or("entry"))? {
             names
                 .entry(id)
                 .or_default()

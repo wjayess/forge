@@ -17,9 +17,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use crate::client::dbc_table::{DbcTable, Schema};
+use crate::client::dbc_file::DbcFile;
+use crate::client::dbc_table::{DbcTable, Kind, Schema};
 use crate::client::schemas::table_name;
 use crate::changes::history::{Item, Row};
+use crate::records::record::Record;
 use crate::changes::store;
 
 /// The server's dbc folder under its data folder (`<DataDir>/<build>/dbc`), when there is
@@ -80,22 +82,28 @@ impl Client {
         self.data.join(crate::client::mpq_write::PATCH_NAME)
     }
 
-    /// A table as the game has it now.
+    /// A table as the game has it now, read whole.
     pub fn read(&self, schema: &Schema) -> Result<DbcTable> {
+        let file = self.file(schema)?;
+        Ok(DbcTable { columns: file.columns().to_vec(), rows: file.rows().collect(), strings: file.strings().to_vec() })
+    }
+
+    /// A table as the game has it now, as its bytes: to read one row of a large one, or to
+    /// change it.
+    pub fn file(&self, schema: &Schema) -> Result<DbcFile> {
         #[cfg(test)]
         if self.alone {
-            let empty = DbcTable { columns: schema.fields.iter().map(|(n, k)| (n.to_string(), *k)).collect(), rows: Vec::new(), strings: Vec::new() };
             return Ok(match benilla_formats::Chain::open(&self.patch()) {
-                Ok(mut patch) => read(&mut patch, schema).unwrap_or(empty),
-                Err(_) => empty,
+                Ok(mut patch) => file(&mut patch, schema).unwrap_or_else(|_| DbcFile::empty(schema)),
+                Err(_) => DbcFile::empty(schema),
             });
         }
-        read(&mut self.chain()?, schema)
+        file(&mut self.chain()?, schema)
     }
 
     /// Put these tables in the game: the patch rebuilt with them (and whatever it already
     /// held), and each one's server copy.
-    pub fn write(&self, changed: &[(&Schema, &DbcTable)]) -> Result<()> {
+    pub fn write(&self, changed: &[(&Schema, &DbcFile)]) -> Result<()> {
         if changed.is_empty() {
             return Ok(());
         }
@@ -132,10 +140,30 @@ impl Client {
     }
 }
 
-/// A table as these archives have it.
+/// A table as these archives have it, read whole.
 pub fn read(chain: &mut benilla_formats::Chain, schema: &Schema) -> Result<DbcTable> {
     let bytes = chain.read_file(&schema.archive_path()).with_context(|| format!("reading {}", schema.file))?;
     DbcTable::parse(schema, &bytes)
+}
+
+/// A table as these archives have it, as its bytes.
+pub fn file(chain: &mut benilla_formats::Chain, schema: &Schema) -> Result<DbcFile> {
+    let bytes = chain.read_file(&schema.archive_path()).with_context(|| format!("reading {}", schema.file))?;
+    DbcFile::parse(schema, &bytes)
+}
+
+/// What a record must know of a client table to hold its rows under `table`: a typed blank
+/// row (an editor's new-row template) and each whole-number column's range.
+pub fn describe(rec: &mut Record, table: &str, t: &DbcTable) {
+    rec.defaults.insert(table.to_string(), t.blank(0));
+    for (column, kind) in &t.columns {
+        let range = match kind {
+            Kind::UInt => (0, i64::from(u32::MAX)),
+            Kind::Int => (i64::from(i32::MIN), i64::from(i32::MAX)),
+            _ => continue,
+        };
+        rec.limits.insert((table.to_string(), column.clone()), range);
+    }
 }
 
 /// The items that put `rows` into a client table as it stands (`table`): a row it has is
@@ -158,8 +186,9 @@ mod tests {
     use super::*;
     use crate::client::schemas::{DISPLAY_EXTRA, DISPLAY_INFO};
 
-    fn blank(schema: &Schema) -> DbcTable {
-        DbcTable { columns: schema.fields.iter().map(|(n, k)| (n.to_string(), *k)).collect(), rows: Vec::new(), strings: Vec::new() }
+    /// A row of zeros with this id.
+    fn row(schema: &Schema, id: u32) -> Row {
+        DbcFile::empty(schema).blank(id)
     }
 
     /// A change becomes a server copy and a patch holding it; a second change keeps the first.
@@ -172,18 +201,18 @@ mod tests {
         std::fs::create_dir_all(server.join("5875").join("dbc")).unwrap();
         let client = Client::new(&data, Some(&server));
 
-        let mut info = blank(&DISPLAY_INFO);
-        info.put(info.blank(1));
+        let mut info = DbcFile::empty(&DISPLAY_INFO);
+        info.put(&row(&DISPLAY_INFO, 1));
         client.write(&[(&DISPLAY_INFO, &info)]).unwrap();
         assert_eq!(std::fs::read(server.join("5875").join("dbc").join("CreatureDisplayInfo.dbc")).unwrap(), info.to_bytes());
 
-        let mut extra = blank(&DISPLAY_EXTRA);
-        extra.put(extra.blank(7));
+        let mut extra = DbcFile::empty(&DISPLAY_EXTRA);
+        extra.put(&row(&DISPLAY_EXTRA, 7));
         client.write(&[(&DISPLAY_EXTRA, &extra)]).unwrap();
         // (The folder has none of the game's own archives, so the patch is read alone.)
         let mut patch = benilla_formats::Chain::open(&client.patch()).unwrap();
-        assert_eq!(read(&mut patch, &DISPLAY_INFO).unwrap().rows, info.rows, "the first change is kept");
-        assert_eq!(read(&mut patch, &DISPLAY_EXTRA).unwrap().rows, extra.rows);
+        assert_eq!(read(&mut patch, &DISPLAY_INFO).unwrap().rows, info.rows().collect::<Vec<_>>(), "the first change is kept");
+        assert_eq!(read(&mut patch, &DISPLAY_EXTRA).unwrap().rows, extra.rows().collect::<Vec<_>>());
         std::fs::remove_dir_all(&root).ok();
     }
 }

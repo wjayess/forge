@@ -14,7 +14,7 @@ impl History {
         let pk = self.key_columns(conn, table)?;
         let mut out = HashMap::new();
         if let Some(schema) = schemas::schema_of(table) {
-            let t = self.client()?.read(schema).map_err(other)?;
+            let t = self.client()?.file(schema).map_err(other)?;
             for key in keys {
                 let id = key.first().map_or(0, |(_, v)| match v {
                     Value::UInt(u) => *u as u32,
@@ -22,7 +22,7 @@ impl History {
                     _ => 0,
                 });
                 if let Some(r) = t.find(id) {
-                    out.insert(Self::key_json(&Self::key_of(&pk, r)), r.clone());
+                    out.insert(Self::key_json(&Self::key_of(&pk, &r)), r);
                 }
             }
             return Ok(out);
