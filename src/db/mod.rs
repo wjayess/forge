@@ -67,7 +67,7 @@ mod spawn_rows;
 mod worker;
 
 pub use kind::{Added, Deleted, RecordKind, Records, Saved};
-pub use kinds::{Attachments, Condition, Creature, CreatureSave, Display, Faction, GameObject, Item, NewDisplay, NewScript, Quest, QuestSave, Script, Text};
+pub use kinds::{Attachments, Condition, Creature, CreatureSave, Display, Faction, GameObject, Item, NewDisplay, NewScript, Quest, QuestSave, Script};
 pub use outside::{OutsideState, UpdatesState};
 pub use session::Session;
 pub use spawn_rows::{Entrance, EquipItem, FoundSpawn, Spawn, SpawnCounts, SpawnHit, TemplateEntry};

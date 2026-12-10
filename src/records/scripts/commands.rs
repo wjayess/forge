@@ -81,7 +81,7 @@ pub fn commands() -> Vec<Command> {
     const GUID_GO: &str = "The object spawn (its guid); 0 = the step's own source or target.";
     vec![
         C::new(0, "Say", "Says, yells, whispers or emotes a text (one of up to four, at random).")
-            .f("datalong", "how", "choice:talk", "How it's said: as its text says (its Said as, in the Texts editor), or always say, yell, emote, whisper… (whispers and boss whispers go to the target).")
+            .f("datalong", "how", "choice:talk", "How it's said: as its text says (its Said as, under its Lines), or always say, yell, emote, whisper… (whispers and boss whispers go to the target).")
             .f("dataint", "text", "text", "The words (broadcast_text). $N in them is the target's name.")
             .f("dataint2", "or", "text", "Another text to pick from at random; 0 = none.")
             .f("dataint3", "or", "text", "Another text to pick from at random; 0 = none.")

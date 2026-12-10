@@ -365,7 +365,8 @@ function closeTo(ref: RefObject<HTMLButtonElement | null>, setOpen: (o: boolean)
 
 /** An id box: a dropdown showing the name of the thing the id names ("None" for 0, or
  *  `zero`; red "Not found: N" for an id nothing has), then 📋 (copies the id) and ✏ (opens it
- *  in its editor; greyed when it has none: the lookup's Target says). Its list shows each
+ *  in its editor; greyed when it has none: the lookup's Target says; none at all for a thing
+ *  edited right under the box, `makeHere`). Its list shows each
  *  name with its id; past 10 lines it has a search, by name or id, where a number nothing has
  *  can still be typed and used. ✏ and ✚ New are left out where the Opener is off (wizards). */
 export function IdBox(props: {
@@ -378,11 +379,15 @@ export function IdBox(props: {
   zero?: string;
   /** Given to the editor ✏ opens, besides the id (the display editor's `from`). */
   openWith?: object;
+  /** What it names is edited right here, under the box (a text): no ✏, and "✚ New …" makes
+   *  one in place with this. */
+  makeHere?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const opener = useOpener();
   const target = props.lookup.target;
-  const editor = opener && target.window ? target.window : null;
+  const editor = opener && target.window && !props.makeHere ? target.window : null;
+  const make = props.makeHere ?? (editor ? () => opener!(editor, { create: true }) : null);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLButtonElement>(null);
   const zero = props.zero ?? "None";
@@ -416,7 +421,7 @@ export function IdBox(props: {
         <span className="weak">⏷</span>
       </button>
       <Copy text={String(props.value)} hover={`Copy its id: ${props.value}`} />
-      {opener && (
+      {opener && !props.makeHere && (
         <EditMark
           disabled={!editor || props.value === 0}
           hover={
@@ -434,13 +439,13 @@ export function IdBox(props: {
           {searched && <SearchBox autoFocus value={q} onChange={setQ} />}
           {/* First and pinned above the matches, which scroll under it (Enter in the search
               still lights the first match: `pinned`). */}
-          {editor && (
+          {make && (
             <div
               className="menu-item pinned"
-              title={`Make a new ${target.thing} in the ${target.thing} editor`}
+              title={props.makeHere ? `Make a new ${target.thing} here` : `Make a new ${target.thing} in the ${target.thing} editor`}
               onClick={() => {
                 setOpen(false);
-                opener!(editor, { create: true });
+                make();
               }}
             >
               ✚ New {target.thing}…

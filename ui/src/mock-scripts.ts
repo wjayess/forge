@@ -1,7 +1,7 @@
 // Scripts' and texts' part of the stand-in for forge (mock.ts): what a step can do (a few of
 // forge's commands, src/records/scripts/commands.rs), Hogger's two AI event scripts, a quest's
 // start script, a lever's event script and two generic ones, the texts their Say steps show
-// and a few stock lines, and how a script box, the Scripts window and the Texts window read
+// and a few stock lines, and how a script box, the Scripts window and the inline text editor read
 // and save them. Only reached outside forge.
 
 type Cell = null | { i: number } | { u: number } | { f: number } | { s: string };
@@ -85,7 +85,6 @@ const texts = new Map<number, WRow>([
 ]);
 const nextText = () => Math.max(...texts.keys()) + 1;
 const cellOf = (r: WRow, col: string) => r.find((c) => c[0] === col)?.[1] as { u: number; s: string; i: number } | undefined;
-const idOf = (r: WRow) => (r[0][1] as { u: number }).u;
 const sayTexts = (rows: WRow[]) =>
   rows.flatMap((r) => (cellOf(r, "command")!.u === 0 ? ["dataint", "dataint2", "dataint3", "dataint4"].map((c) => cellOf(r, c)!.i).filter((b) => b > 0) : []));
 const keyOf = (table: string, id: number) => (TABLES.findIndex(([t]) => t === table) + 1) * 100_000_000 + id;
@@ -162,8 +161,6 @@ export function scriptCall(fn: string, args: any, changed: () => void): { value:
   switch (fn) {
     case "script.commands":
       return { value: COMMANDS };
-    case "script.texts":
-      return { value: textCatalog() };
     case "script.read":
       return { value: read(args.table, args.id) };
     case "script.free": {
@@ -181,6 +178,7 @@ export function scriptCall(fn: string, args: any, changed: () => void): { value:
     case "script.save": {
       const [table, id] = unpack(args.id);
       write(table, id, args.record);
+      saveTexts(args.texts);
       console.info("forge (mock) history:", args.label);
       changed();
       return { value: { saved: true, record: { ...read(table, id), id: args.id } } };
@@ -201,49 +199,38 @@ export function scriptCall(fn: string, args: any, changed: () => void): { value:
   return null;
 }
 
-/** The calls the Texts window makes; `changed`: the list changed. */
-export function textCall(fn: string, args: any, changed: () => void): { value: unknown } | null {
+/** The inline text editor's calls: texts by id (with who shows each), and every text's words. */
+export function textCall(fn: string, args: any): { value: unknown } | null {
   switch (fn) {
-    case "text.load":
-      return { value: readText(args.id) };
-    case "text.save": {
-      const rows = (t: string): WRow[] => args.record.parts.find((p: any) => p.table === t)?.rows ?? [];
-      texts.set(args.id, rows("broadcast_text")[0]);
-      const loc = rows("locales_broadcast_text")[0];
-      if (loc) textLocaleRows.set(args.id, loc);
-      console.info("forge (mock) history:", args.label);
-      changed();
-      return { value: { saved: true, record: readText(args.id) } };
+    case "text.read": {
+      const found = (args.ids as number[]).filter((id) => texts.has(id)).map((id) => ({ ...readText(id), uses: textUsers(id).length }));
+      return { value: { texts: found, defaults: readText(1001).record, next: nextText() } };
     }
-    case "text.next_id":
-      return { value: nextText() };
-    case "text.add": {
-      const id = nextText();
-      texts.set(id, text(id, args.words, args.chat_type));
-      changed();
-      return { value: id };
-    }
-    case "text.plan_delete": {
-      const users = textUsers(args.id);
-      const words = wordsOf(texts.get(args.id)!);
-      return { value: { entry: args.id, name: `text "${words.length > 40 ? `${words.slice(0, 40)}…` : words}"`, spawns: 0, blockers: users.map(([, , line]) => `${line}.`), fixable: [], always: ["its words (1 row)"], notes: [], lists: [], quests: [] } };
-    }
-    case "text.delete":
-      texts.delete(args.id);
-      textLocaleRows.delete(args.id);
-      changed();
-      return { value: { kept: [] } };
+    case "text.index":
+      return { value: textCatalog() };
   }
   return null;
 }
 
-/** The scripts a record's save carries (`args.scripts`), written as forge would. */
-export function saveScripts(list: any[] | undefined) {
-  for (const s of list ?? []) write(s.table, s.id, s.after);
+/** The texts a record's save carries (`args.texts`), written as forge would. */
+function saveTexts(list: any[] | undefined) {
+  for (const t of list ?? []) {
+    const rows = (table: string): WRow[] => t.after.parts.find((p: any) => p.table === table)?.rows ?? [];
+    const [r, loc] = [rows("broadcast_text")[0], rows("locales_broadcast_text")[0]];
+    if (r) texts.set(t.id, r);
+    else texts.delete(t.id);
+    if (loc) textLocaleRows.set(t.id, loc);
+  }
+}
+
+/** The scripts and texts a record's save carries (`args.scripts`, `args.texts`), written as
+ *  forge would. */
+export function saveScripts(args: { scripts?: any[]; texts?: any[] }) {
+  for (const s of args.scripts ?? []) write(s.table, s.id, s.after);
+  saveTexts(args.texts);
 }
 
 export const SCRIPT_TOPICS: Record<string, () => unknown> = {
   "script.catalog": scriptCatalog,
-  "text.catalog": textCatalog,
   "names.objects": () => [[1731, "Copper Vein"], [2843, "Battered Chest"]],
 };

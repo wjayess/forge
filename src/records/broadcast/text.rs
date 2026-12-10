@@ -1,38 +1,45 @@
-//! One broadcast text as the Texts editor edits it: its `broadcast_text` row and its
-//! translations (`locales_broadcast_text`), who shows it ([`users`]), a new one
-//! ([`new_text`]) and deleting one nothing shows ([`plan_delete`]).
+//! Broadcast texts as the inline text editor edits them, beside whatever shows them (a
+//! script's Say step, a gossip greeting or option): each text's `broadcast_text` row and its
+//! translations (`locales_broadcast_text`), how many places show it and who they are
+//! ([`read`]), and the rows to change when the record showing them is saved ([`TextSave`]).
 
 use mysql::prelude::Queryable;
 use mysql::{Conn, Value};
 
 use super::{LOCALES, OPTION_COLUMNS, SAY_COLUMNS, TABLE};
 use crate::changes::history::{q, History, HistoryError, Item};
-use crate::records::delete::DeletePlan;
 use crate::records::lists::{self, User as ListUser};
 use crate::records::record::{self, Record};
 use crate::records::scripts::{self, Key, User};
 
-/// A text as read: its rows (both tables) and everything that shows it.
+/// A text as read: its rows (both tables), how many places show it, and who they are.
 pub struct TextRecord {
     pub id: u32,
     pub record: Record,
+    pub uses: u32,
     pub users: Vec<User>,
 }
 
-/// What the ✚ New text wizard asks for.
-pub struct NewText {
-    pub words: String,
-    /// How it is said (`chat_type`: say, yell, emote…).
-    pub chat_type: u32,
+/// A text's rows (empty when there is no such text), with both tables' defaults.
+fn rows_of(conn: &mut Conn, world: &str, id: u32) -> Result<Record, HistoryError> {
+    record::load(conn, world, &[(TABLE, "entry", Value::from(id)), (LOCALES, "entry", Value::from(id))])
 }
 
-/// Read text `id`.
-pub fn load(conn: &mut Conn, world: &str, patch: u32, id: u32) -> Result<TextRecord, HistoryError> {
-    let record = record::load(conn, world, &[(TABLE, "entry", Value::from(id)), (LOCALES, "entry", Value::from(id))])?;
-    if record.rows(TABLE).is_empty() {
-        return Err(HistoryError::Other(format!("there is no text {id}")));
+/// Read each of `ids` that exists. An empty list still answers with the tables' defaults (a
+/// new text's rows start from them): `defaults`.
+pub fn read(conn: &mut Conn, world: &str, patch: u32, ids: &[u32]) -> Result<(Vec<TextRecord>, Record), HistoryError> {
+    let uses = super::uses(conn, world, ids)?;
+    let mut out = Vec::new();
+    for &id in ids {
+        let record = rows_of(conn, world, id)?;
+        if record.rows(TABLE).is_empty() {
+            continue;
+        }
+        let users = users(conn, world, patch, id)?;
+        out.push(TextRecord { id, uses: uses.get(&id).copied().unwrap_or(0), users, record });
     }
-    Ok(TextRecord { id, users: users(conn, world, patch, id)?, record })
+    let defaults = rows_of(conn, world, 0)?;
+    Ok((out, defaults))
 }
 
 /// Everything that shows text `id`: Say steps (each script once, opening the Scripts
@@ -101,62 +108,22 @@ fn plain(text: String) -> User {
     User { kind: "note".into(), id: 0, text }
 }
 
-/// The items that save `after` over `before` (both tables; every row must stay text `id`'s).
-pub fn save_items(h: &mut History, conn: &mut Conn, id: u32, before: &Record, after: &Record) -> Result<Vec<Item>, HistoryError> {
-    for t in [TABLE, LOCALES] {
-        if after.rows(t).iter().any(|r| record::int(r, "entry") != id as i64) {
-            return Err(HistoryError::Other(format!("a row of text {id} names another text")));
+/// A text edited beside a record, saved in its change: its rows as read and as edited (none
+/// before = a new text; none after = it goes, as nothing shows it any more).
+pub struct TextSave {
+    pub id: u32,
+    pub before: Record,
+    pub after: Record,
+}
+
+impl TextSave {
+    /// The items that save it (both tables; every row must stay this text's).
+    pub fn items(&self, h: &mut History, conn: &mut Conn) -> Result<Vec<Item>, HistoryError> {
+        for t in [TABLE, LOCALES] {
+            if self.after.rows(t).iter().any(|r| record::int(r, "entry") != self.id as i64) {
+                return Err(HistoryError::Other(format!("a row of text {} names another text", self.id)));
+            }
         }
+        record::diff_record(h, conn, &self.before, &self.after)
     }
-    record::diff_record(h, conn, before, after)
-}
-
-/// A new text: the next free id, its words (said by anyone) and how it is said.
-pub fn new_text(conn: &mut Conn, world: &str, h: &mut History, new: &NewText) -> Result<(u32, Vec<Item>), HistoryError> {
-    let id = super::next_id(conn, world)?;
-    let mut row = crate::records::sql::default_row(conn, world, TABLE)?;
-    record::set_int(&mut row, "entry", id as i64);
-    record::set_text(&mut row, "male_text", new.words.trim());
-    record::set_int(&mut row, "chat_type", new.chat_type as i64);
-    let mut after = Record::default();
-    after.rows_mut(TABLE).push(row);
-    Ok((id, record::diff_record(h, conn, &Record::default(), &after)?))
-}
-
-/// What deleting text `id` would do: its row and translations go; while anything shows it,
-/// it can't.
-pub fn plan_delete(conn: &mut Conn, world: &str, patch: u32, id: u32) -> Result<DeletePlan, HistoryError> {
-    let read = load(conn, world, patch, id)?;
-    let mut always = vec!["its words (1 row)".to_string()];
-    if !read.record.rows(LOCALES).is_empty() {
-        always.push("its translations (1 row)".to_string());
-    }
-    Ok(DeletePlan {
-        entry: id,
-        name: format!("text \"{}\"", short_words(&read.record)),
-        blockers: read.users.iter().map(|u| format!("{}.", u.text)).collect(),
-        always,
-        ..Default::default()
-    })
-}
-
-/// A text's words on one line, cut past 40 letters (the delete question names it so).
-fn short_words(rec: &Record) -> String {
-    let row = rec.rows(TABLE).first();
-    let words = row.map(|r| record::text(r, "male_text")).filter(|w| !w.trim().is_empty()).or_else(|| row.map(|r| record::text(r, "female_text"))).unwrap_or_default();
-    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    if words.chars().count() > 40 {
-        format!("{}…", words.chars().take(40).collect::<String>())
-    } else {
-        words
-    }
-}
-
-/// The items that delete text `id` (its row and translations).
-pub fn delete_items(h: &mut History, conn: &mut Conn, world: &str, patch: u32, id: u32) -> Result<Vec<Item>, HistoryError> {
-    let read = load(conn, world, patch, id)?;
-    let mut gone = read.record.clone();
-    gone.rows_mut(TABLE).clear();
-    gone.rows_mut(LOCALES).clear();
-    record::diff_record(h, conn, &read.record, &gone)
 }

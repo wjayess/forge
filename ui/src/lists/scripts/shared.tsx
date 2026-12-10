@@ -20,6 +20,7 @@ import { Lookup } from "../../kit/boxes";
 import type { Target as Opens } from "../../kit/opener";
 import { notify } from "../../kit/toasts";
 import { type Me, useListLookup } from "../attached";
+import { useTextIndex } from "../text/store";
 
 /** The Say command: its text values are broadcast texts, picked as its Lines. */
 export const SAY = 0;
@@ -78,37 +79,6 @@ export function useCommands(): Commands | null {
   return got;
 }
 
-/** Every broadcast text: the lookup a Say step's lines pick from (✏ and "✚ New text…" open
- *  the Texts editor), and how each is said (its `chat_type`). */
-export type Texts = { lookup: Lookup; chat: Map<number, number> };
-
-/** The texts as last read (`script.texts`), and the history they were read at. */
-let texts: { at: number; read: Promise<Texts> } | null = null;
-
-/** Every broadcast text (null until read), read again when the history moves (the Texts
- *  editor changes them). Every box shares one read. */
-export function useTexts(history: number): Texts | null {
-  const [got, setGot] = useState<{ at: number; all: Texts } | null>(null);
-  useEffect(() => {
-    if (got?.at === history) return;
-    if (texts?.at !== history)
-      texts = {
-        at: history,
-        read: call<[number, string, number][]>("script.texts", {}).then((all) => ({
-          lookup: new Lookup(all.map(([id, words]) => [id, words]), TARGETS.text),
-          chat: new Map(all.map(([id, , chat]) => [id, chat])),
-        })),
-      };
-    let live = true;
-    texts.read.then(
-      (all) => live && setGot({ at: history, all }),
-      (e: Error) => notify(`Reading the texts: ${e.message}`),
-    );
-    return () => void (live = false);
-  }, [history, got]);
-  return got?.all ?? null;
-}
-
 /** The names a step's id values are looked up in, by kind. */
 export type ScriptNames = Record<string, Lookup>;
 
@@ -150,7 +120,7 @@ export function useScriptNames(): ScriptNames {
   const cmds = useCommands();
   const generic = useGenericScripts(history);
   const spellLists = useListLookup("spells", TARGETS.spellList, (l) => `${l.rows} spells`);
-  const texts = useTexts(history);
+  const texts = useTextIndex();
   const conds = useConditions();
   const world = useWorldNames();
   const menus = useListLookup("gossip", TARGETS.gossipMenu, (m) => `Menu ${m.id}`);

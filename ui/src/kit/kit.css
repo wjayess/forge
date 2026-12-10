@@ -313,6 +313,9 @@ button.icon.refresh { font-size: 16px; line-height: 1; }
 .indent { margin-left: 22px; }
 /* A gossip menu: its greetings (a frame each), options and translations, inside one box. */
 .gossip-body { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* The inline text editor (lists/text/): its picker, words and the rest, one under another. */
+.text-edit { display: flex; flex-direction: column; gap: 4px; align-items: stretch; min-width: 0; }
+.text-edit > .row:first-child { align-self: flex-start; max-width: 100%; }
 .greeting { border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .variant { border-top: 1px solid var(--line); padding-top: 4px; display: flex; flex-direction: column; gap: 4px; }
 .lb-sub { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

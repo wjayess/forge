@@ -3,8 +3,8 @@
 // every value of the step marked, each labelled with its ?). Everything a command reads comes
 // from forge's list of commands (`script.commands`, src/records/scripts/commands.rs), so no
 // command is drawn by hand here. Several ids in a row of columns are a list box of the ones in
-// use (`IdSlots`): a Say step's Lines (broadcast texts, whose words are the Texts editor's) and
-// a command picking one of up to four things by chance ("Start a script", with a chance each).
+// use (`IdSlots`): a command picking one of up to four things by chance ("Start a script", with
+// a chance each). A Say step's Lines are lines.tsx's (each text edited in place).
 
 import { ReactNode, useState } from "react";
 import { float, int, limit, RecordData, Row, setFloat, setInt, setText, text } from "../../data/record";
@@ -13,13 +13,18 @@ import { Help } from "../../kit/basics";
 import { ListBox } from "../../kit/listbox";
 import { Check, Choice, IdBox, Lookup, NumberBox, Option, options, Tags, TextBox } from "../../kit/boxes";
 import { FieldRow, Other } from "../../kit/layout";
-import { Command, Commands, SAY, SAY_LINES, ScriptNames, tableTitle, Texts } from "./shared";
+import type { Ctx } from "../../editor/spec";
+import type { TextIndex } from "../text";
+import { Lines } from "./lines";
+import { Command, Commands, SAY, SAY_LINES, ScriptNames, tableTitle } from "./shared";
 
-/** A script's steps as the box shows them: its table and id, its rows as edited. */
-export type Steps = { table: string; id: number; edit: RecordData };
+/** A script's steps as the box shows them: its table and id, its rows as saved and as edited. */
+export type Steps = { table: string; id: number; read: RecordData; edit: RecordData };
 
 /** What a step needs from the box around it. */
 export type StepHost = {
+  /** The record the script is edited beside (a Say line's texts are kept in its side). */
+  c: Ctx<any>;
   s: Steps;
   cmds: Commands;
   names: ScriptNames;
@@ -27,8 +32,8 @@ export type StepHost = {
   edit(fn: (d: RecordData, id: number) => void): Promise<boolean>;
   /** Change step `i`. */
   setStep(i: number, fn: (r: Row) => void): void;
-  /** Every broadcast text (a Say step's lines pick from them). */
-  texts: Texts;
+  /** Every broadcast text's words and how it is said (a Say step's line says it so). */
+  texts: TextIndex;
 };
 
 const UNITS: Record<string, string> = { s: "s", ms: "ms", yd: "yd", pct: "%" };
@@ -228,18 +233,7 @@ export function Inspector(p: { h: StepHost; r: Row; i: number; delays: boolean }
         />
       )}
       {now === SAY && cmd && (
-        <IdSlots
-          key={`say${i}`}
-          h={h}
-          r={r}
-          i={i}
-          ids={SAY_LINES}
-          lookup={h.texts.lookup}
-          title="Lines"
-          help="What it says: a broadcast text per line, picked by its words or id. With several lines, one is picked at random each time. ✏ opens a text in the Texts editor, where its words are changed (for everything that says it); ✚ New text… (last in the search) makes one there."
-          thing={["Text", "The text this line says."]}
-          note={SAY_LINES.filter((col) => int(r, col) !== 0).length > 1 ? <span className="weak">One is picked at random.</span> : undefined}
-        />
+        <Lines key={`say${i}`} h={h} r={r} i={i} />
       )}
       {cmd?.target && (
         <>

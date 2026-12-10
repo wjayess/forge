@@ -4,7 +4,7 @@
 
 import { int, newRow, RecordData, rows, rowsMut, setFloat, setInt, setText, text } from "../../data/record";
 import { Host, kindBlockers, ListsSide, sideOf, update } from "../attached";
-import { BROADCAST, BROADCAST_LOCALES, newBroadcast, reserveBroadcasts } from "../broadcast";
+import { BROADCAST, BROADCAST_LOCALES, newBroadcast, reserveBroadcasts } from "../text";
 
 export const KIND = "gossip";
 export const MENU = "gossip_menu";
@@ -92,7 +92,7 @@ kindBlockers.set(KIND, (d) =>
 );
 
 /** New text ids, handed out before Save (one counter for every menu of the save; broadcast
- *  texts share theirs with the scripts', lists/broadcast.ts). */
+ *  texts share theirs with the texts kept beside the record, lists/text/rows.ts). */
 export function reserve(h: Host, info: GossipInfo, texts: number, broadcasts: number): { text: number; broadcast: number } {
   const s = sideOf(h.c);
   const text = Math.max(s.alloc?.text ?? 0, info.next_text);

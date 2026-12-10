@@ -13,7 +13,6 @@ mod gameobject;
 mod item;
 mod quest;
 mod script;
-mod text;
 
 pub use condition::Condition;
 pub use creature::{Creature, CreatureSave};
@@ -23,11 +22,10 @@ pub use gameobject::GameObject;
 pub use item::Item;
 pub use quest::{Quest, QuestSave};
 pub use script::{NewScript, Script};
-pub use text::Text;
 
 /// A place for every kind's answers.
 pub(super) fn all() -> Records {
-    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>().with::<Text>().with::<Condition>()
+    Records::default().with::<Quest>().with::<Creature>().with::<GameObject>().with::<Item>().with::<Display>().with::<Faction>().with::<Script>().with::<Condition>()
 }
 
 /// What a gameobject's or an item's save carries besides its rows: what its editor edits in
@@ -40,7 +38,7 @@ pub struct Attachments {
     /// Its readable text (`page_text`).
     pub pages: Option<crate::records::pages::PagesSave>,
     /// Scripts edited beside it (an object's event scripts, its gossip's).
-    pub scripts: Vec<crate::records::scripts::ScriptSave>,
+    pub scripts: crate::records::scripts::ScriptsSave,
 }
 
 impl Attachments {
@@ -55,7 +53,7 @@ impl Attachments {
         if let Some(pages) = &self.pages {
             items.extend(crate::records::pages::save_items(&mut s.history, &mut s.conn, &s.world, pages, &mut after)?);
         }
-        items.extend(crate::records::scripts::saves_items(&mut s.history, &mut s.conn, &self.scripts)?);
+        items.extend(self.scripts.items(&mut s.history, &mut s.conn)?);
         Ok((after, items))
     }
 }

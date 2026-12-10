@@ -1,15 +1,15 @@
-// The gossip box's Translations: the menu's words in another language.
+// The gossip box's Translations: its options' own words (those not a broadcast text) in
+// another language. A broadcast text's translations are in its inline text editor.
 
 import { useState } from "react";
 import { int, newRow, RecordData, Row, rows, rowsMut, setText, text } from "../../data/record";
 import { LANGS } from "../../data/locales";
 import { Help } from "../../kit/basics";
 import { TextArea } from "../../kit/boxes";
-import { BROADCAST_LOCALES, btRow } from "../broadcast";
-import { broadcastIds, Edit, OPTION_LOCALES, OPTIONS } from "./shared";
+import { Edit, OPTION_LOCALES, OPTIONS } from "./shared";
 
-/** Every English text (greetings, options) with a box for its words in the picked language;
- *  a locales row is made once something is typed. */
+/** Every option with words of its own, with a box for them in the picked language; a
+ *  locales row is made once something is typed. Nothing when every option is a text. */
 export function Translations(p: { d: RecordData; edit: Edit }) {
   const { d, edit } = p;
   const [open, setOpen] = useState(false);
@@ -42,13 +42,14 @@ export function Translations(p: { d: RecordData; edit: Edit }) {
     );
   };
   const plain = rows(d, OPTIONS).filter((r) => int(r, "option_broadcast_text") === 0);
+  if (plain.length === 0) return null;
   return (
     <>
       <span className="row">
         <button className="other" onClick={() => setOpen((o) => !o)}>
           {open ? "⏷" : "⏵"} Translations
         </button>
-        <Help text="Each English text (greetings and options) with a box for its words in the picked language; empty = players of it see the English." />
+        <Help text="Each option with words of its own, with a box for them in the picked language; empty = players of it see the English. The greetings' and the other options' translations are under their words." />
       </span>
       {open && (
         <>
@@ -59,7 +60,6 @@ export function Translations(p: { d: RecordData; edit: Edit }) {
               </button>
             ))}
           </div>
-          {broadcastIds(d).map((b) => one(BROADCAST_LOCALES, { entry: b }, `male_text_loc${lang}`, text(btRow(d, b) ?? {}, "male_text"), `b${b}`))}
           {plain.map((r) => one(OPTION_LOCALES, { menu_id: int(r, "menu_id"), id: int(r, "id") }, `option_text_loc${lang}`, text(r, "option_text"), `o${int(r, "id")}`))}
         </>
       )}

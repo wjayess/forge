@@ -6,12 +6,13 @@
 // header Custom │ Shared…), or the Scripts window's own record.
 
 import { ReactNode, useState } from "react";
-import { AppState, useTopic } from "../../bridge";
 import { int, newRow, RecordData, Row, rows, rowsMut } from "../../data/record";
 import { SearchBox } from "../../kit/boxes";
 import { Cut } from "../../kit/basics";
 import { Col, ListBox } from "../../kit/listbox";
-import { Commands, useCommands, useScriptNames, useTexts } from "./shared";
+import type { Ctx } from "../../editor/spec";
+import { useTextIndex } from "../text";
+import { Commands, useCommands, useScriptNames } from "./shared";
 import { actionName, Inspector, StepHost, Steps } from "./step";
 
 /** + : a menu of every command; the step picked is added at the end. */
@@ -42,6 +43,8 @@ function CommandMenu(p: { cmds: Commands; onPick(command: number): void; onClose
 }
 
 export function StepsBox(p: {
+  /** The record it is edited beside (or the Scripts window's own). */
+  c: Ctx<any>;
   table: string;
   /** The script (null: none yet; a change makes one). */
   s: Steps | null;
@@ -77,8 +80,8 @@ export function StepsBox(p: {
         if (r) all.push(r);
       })
       .then((done) => done && setMarked(list.length));
-  const texts = useTexts(useTopic<AppState>("app")?.history ?? 0);
-  const host: StepHost | null = s && cmds && texts ? { s, cmds, names, texts, edit: p.edit, setStep } : null;
+  const texts = useTextIndex();
+  const host: StepHost | null = s && cmds && texts ? { c: p.c, s, cmds, names, texts, edit: p.edit, setStep } : null;
   const busy = p.reading || !cmds || !texts;
 
   const columns: Col[] = [

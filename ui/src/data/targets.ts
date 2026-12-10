@@ -4,7 +4,8 @@
 //   new Lookup(pairs, TARGETS.item)
 //
 // A line with a `window` opens that editor; one without has its ✏ greyed out. A new editor
-// gives its line a window, and its ids open it from every field at once.
+// gives its line a window, and its ids open it from every field at once. A text is edited in
+// place, right under its id box, so its line has no window and its boxes no ✏ (`makeHere`).
 
 import type { Target } from "../kit/opener";
 
@@ -16,8 +17,9 @@ export const TARGETS = {
   quest: { thing: "quest", window: "quests" },
   display: { thing: "display", window: "displays" },
   faction: { thing: "faction", window: "factions" },
-  text: { thing: "text", window: "texts" },
   condition: { thing: "condition", window: "conditions" },
+  // Edited in place, under the id box that names it (the inline text editor, lists/text/).
+  text: { thing: "text" },
   // No editor yet.
   spell: { thing: "spell" },
   skill: { thing: "skill" },

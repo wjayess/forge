@@ -134,7 +134,7 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
   if (m.t === "sub" && typeof m.topic === "string" && SHELL_TOPICS[m.topic]) push(m.topic, structuredClone(SHELL_TOPICS[m.topic]()));
   if (m.t !== "call") return;
   // A record's save carries the scripts edited beside it, whatever the record.
-  if (typeof m.fn === "string" && m.fn.endsWith(".save") && m.fn !== "script.save") saveScripts((m.args as any)?.scripts);
+  if (typeof m.fn === "string" && m.fn.endsWith(".save") && m.fn !== "script.save") saveScripts((m.args as any) ?? {});
   const args = m.args as any;
   const reply = (value: unknown) => later({ t: "reply", id: m.id, ok: true, value });
   try {
@@ -213,11 +213,7 @@ export function mock(m: Msg, receive: (m: Msg) => void) {
             push("app", app());
             push("script.catalog", SCRIPT_TOPICS["script.catalog"]());
           }) ??
-          textCall(m.fn as string, args, () => {
-            history++;
-            push("app", app());
-            push("text.catalog", SCRIPT_TOPICS["text.catalog"]());
-          }) ??
+          textCall(m.fn as string, args) ??
           conditionCall(m.fn as string, args, () => {
             history++;
             push("app", app());

@@ -120,13 +120,15 @@ src/
     trade.tsx         Sells / Teaches (own rows, a shared list, or another creature's rows)
     spells.tsx        a creature's spell list (8 slots: spell, chance, target, timing)
     ai.tsx            a creature's AI events (EventAI: when, how often, what each does)
-    broadcast.tsx     broadcast texts (the words creatures say): new, copied, Words in place
-                      (gossip's; scripts pick texts, the Texts editor writes them)
+    text/             the inline text editor (TextEditor): the one way a broadcast text
+                      (the words creatures say) is edited, wherever one is shown; rows.ts
+                      (a text's rows, new ids), store.ts (texts beside a record,
+                      textsAttachment, every text's words: useTextIndex)
     scripts/          a script in place (ScriptBox: Custom │ Shared…, its steps): index.tsx,
                       steps (the list box, the inspector beside it), step (a step's line,
-                      `actionName`, and its `Inspector`: `IdSlots` = a Say step's Lines (text
-                      ids, ✏ into the Texts editor) and a pick-by-chance command's slots),
-                      shared (what a step can do, every text (useTexts), the generic script,
+                      `actionName`, and its `Inspector`: `IdSlots` = a pick-by-chance
+                      command's slots), lines (a Say step's Lines, each text in the inline
+                      text editor), shared (what a step can do, the generic script,
                       spell list and text lookups, the side, scriptsAttachment; ScriptLink and
                       useScriptsRead for a line that opens one)
   editors/            one folder per editor
@@ -144,8 +146,6 @@ src/
     quest/            + general, startEnd, requirements, objectives, rewards, more; its
                       wizard is the six-step New quest
     script/           every script of every table (its id is table + id packed: shownId)
-    text/             broadcast texts: words, how and in what language, emotes, translations,
-                      and who shows each (Used by)
     condition/        conditions: + check (a check's fields, from its type; also the wizard's);
                       a save asks for all / just for the field it came from, or uses an
                       identical one

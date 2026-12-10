@@ -10,7 +10,7 @@ pub struct QuestSave {
     /// The items that start it, as edited.
     pub starters: Vec<u32>,
     /// Its start and end scripts, edited with it.
-    pub scripts: Vec<crate::records::scripts::ScriptSave>,
+    pub scripts: crate::records::scripts::ScriptsSave,
 }
 
 impl RecordKind for Quest {
@@ -39,7 +39,7 @@ impl RecordKind for Quest {
 
     fn save(s: &mut Session, before: &QuestRecord, after: &Record, with: &QuestSave, label: &str) -> Result<Saved, HistoryError> {
         let mut items = quests::save_items(&mut s.history, &mut s.conn, before, after, &with.starters)?;
-        items.extend(crate::records::scripts::saves_items(&mut s.history, &mut s.conn, &with.scripts)?);
+        items.extend(with.scripts.items(&mut s.history, &mut s.conn)?);
         Ok(Saved { rows: s.record_save::<Self>(label, &items)?, id: before.entry })
     }
 

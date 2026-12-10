@@ -6,19 +6,19 @@
 //! - `script.free {table, prefer, avoid}` → an id for a new script (`prefer` when free, never
 //!   one of `avoid`: ids already handed out for this save);
 //! - `script.index {table}` → `[[id, steps, note, users, first user]]`, for "Shared…";
-//! - `script.commands` → what each step can do ([`commands::catalog_json`]) and the tables;
-//! - `script.texts` → `[[id, words, chat type]]`: every broadcast text, for a Say step's
-//!   lines (and its name: "Yell").
+//! - `script.commands` → what each step can do ([`commands::catalog_json`]) and the tables.
 //!
 //! A record's save carries the scripts edited beside it as `scripts: [{table, id, before,
-//! after}]` ([`scripts_save`]).
+//! after}]`, and the texts edited in place (a Say step's lines, its gossip's words) as
+//! `texts: [{id, before, after}]` ([`scripts_save`]; the texts' calls: [`super::text`]).
 
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
 use crate::db::{Db, NewScript, Script};
 use crate::records::record::Record;
-use crate::records::scripts::{self, commands, Key, ScriptRecord, ScriptSave, ScriptTable, User};
+use crate::records::broadcast::text::TextSave;
+use crate::records::scripts::{self, commands, Key, ScriptRecord, ScriptSave, ScriptTable, ScriptsSave, User};
 
 use super::editor::{Kind, Shared};
 use super::{wire, WebMsgs, WebOut};
@@ -82,12 +82,6 @@ pub fn drive(mut db: ResMut<Db>, msgs: Res<WebMsgs>, mut out: ResMut<WebOut>) {
             Err(e) => out.reply(c.id, Err(e)),
         }
     }
-    for c in msgs.calls("script.texts") {
-        db.answer(c.id, |s| {
-            let all = s.broadcast_texts().map_err(|e| format!("Reading the texts: {e}"))?;
-            Ok(Value::Array(all.into_iter().map(|t| json!([t.id, t.words, t.chat_type])).collect()))
-        });
-    }
     for c in msgs.calls("script.commands") {
         let mut all = commands::catalog_json();
         all["tables"] = tables_json();
@@ -95,8 +89,16 @@ pub fn drive(mut db: ResMut<Db>, msgs: Res<WebMsgs>, mut out: ResMut<WebOut>) {
     }
 }
 
-/// The scripts a record's save carries (`args.scripts`), each as read and as edited.
-pub fn scripts_save(args: &Value) -> Result<Vec<ScriptSave>, String> {
+/// The scripts and texts a record's save carries (`args.scripts`, `args.texts`), each as read
+/// and as edited.
+pub fn scripts_save(args: &Value) -> Result<ScriptsSave, String> {
+    let mut texts = Vec::new();
+    for t in args["texts"].as_array().into_iter().flatten() {
+        let id = t["id"].as_u64().filter(|&v| v > 0).ok_or("a text without its id")? as u32;
+        let before = wire::to_record(&t["before"], &Record::default())?;
+        let after = wire::to_record(&t["after"], &Record::default())?;
+        texts.push(TextSave { id, before, after });
+    }
     let mut out = Vec::new();
     for s in args["scripts"].as_array().into_iter().flatten() {
         let table = table_of(s)?;
@@ -108,11 +110,11 @@ pub fn scripts_save(args: &Value) -> Result<Vec<ScriptSave>, String> {
         let after = wire::to_record(&s["after"], &Record::default())?;
         out.push(ScriptSave { table, id, before, after });
     }
-    Ok(out)
+    Ok(ScriptsSave { scripts: out, texts })
 }
 
 impl Kind for Script {
-    const ALSO: &'static [&'static str] = &["read", "free", "index", "commands", "texts"];
+    const ALSO: &'static [&'static str] = &["read", "free", "index", "commands"];
 
     fn extra(s: &ScriptRecord) -> Value {
         script_json(s)
@@ -131,8 +133,9 @@ impl Kind for Script {
         json!({ "tables": tables_json(), "scripts": all })
     }
 
-    fn to_save(_: &ScriptRecord, _: &Record, _: &Value, _: &Shared) -> Result<(), String> {
-        Ok(())
+    /// The texts its Say steps show, edited in place (and any script it starts).
+    fn to_save(_: &ScriptRecord, _: &Record, args: &Value, _: &Shared) -> Result<ScriptsSave, String> {
+        scripts_save(args)
     }
 
     /// `command`: the first step's; `comment`: its note.

@@ -55,7 +55,7 @@ export type ListsSide = {
   /** The gossip menus stepped into from the record's own (⏵ on an option), in order. */
   trail: number[];
   /** The next npc_text id handed to a new gossip text before Save (one counter for every
-   *  menu of the save; broadcast texts: lists/broadcast.ts). */
+   *  menu of the save; broadcast texts: lists/text/rows.ts). */
   alloc: { text: number } | null;
   /** The record's own lists, as edited, set aside when it picked a shared one instead
    *  (Shared…): Custom puts them back as they were. Gone when the record is read again. */

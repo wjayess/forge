@@ -111,14 +111,16 @@ One bar at the top, the world under it, a status bar at the bottom:
 - **World ▾**: add / snap / delete a spawn; Find spawn, a box for a position (`x y z [map]`),
   the cities and your saved places; what's shown (creatures, gameobjects, names).
 - **Windows ▾**: Editors ⏵ (Creatures, Gameobjects, Items, Quests, Displays, Factions, Scripts,
-  Texts, Conditions),
+  Conditions),
   Minimap, Settings… (General, Keybinds, Folders, Database, Servers). In any editor, an id
   that names a record (an item, a creature, a faction…) has ✏ to open it in its editor, and
   its search ends with "✚ New …". Readable text (a book, a letter, a plaque) is edited in
   place, page by page; a faction is saved to the server and the client together. A script
   (what an AI event, a quest, a gossip line, a spell list's spell or an object's event does)
-  is a list of steps edited beside what runs it; Scripts lists every one. A Say step picks
-  its lines from every text there is; Texts edits their words and shows who says each. A
+  is a list of steps edited beside what runs it; Scripts lists every one. Every text (a Say
+  step's line, a gossip greeting or option) is edited right where it's shown, the same way
+  everywhere: pick one by its words or make one, then its words, how it's said, its
+  emotes and translations. A
   condition (the check a loot row, a gossip line, an AI event, a script step or a quest
   names) shows what it checks in words wherever it is named; Conditions edits each, shows
   what names it, and on a change to one others name too asks whether it's for all of them or

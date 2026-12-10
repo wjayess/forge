@@ -12,7 +12,7 @@ pub struct CreatureSave {
     /// Other creatures' own vendor or trainer rows made shared lists in the same change.
     pub promotes: Vec<crate::records::lists::Promote>,
     /// Scripts edited with it (its AI events', its gossip's, its spell list's).
-    pub scripts: Vec<crate::records::scripts::ScriptSave>,
+    pub scripts: crate::records::scripts::ScriptsSave,
 }
 
 impl RecordKind for Creature {
@@ -41,7 +41,7 @@ impl RecordKind for Creature {
 
     fn save(s: &mut Session, before: &CreatureRecord, after: &Record, with: &CreatureSave, label: &str) -> Result<Saved, HistoryError> {
         let mut items = creatures::save_all(&mut s.history, &mut s.conn, &s.world, s.patch, before, after, &with.lists, &with.promotes)?;
-        items.extend(crate::records::scripts::saves_items(&mut s.history, &mut s.conn, &with.scripts)?);
+        items.extend(with.scripts.items(&mut s.history, &mut s.conn)?);
         Ok(Saved { rows: s.record_save::<Self>(label, &items)?, id: before.entry })
     }
 

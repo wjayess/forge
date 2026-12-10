@@ -83,9 +83,16 @@ impl Session {
         crate::records::creatures::stats::data(&mut self.conn, &self.world)
     }
 
-    /// Every broadcast text, for a Say step's lines.
+    /// Every broadcast text, for the inline text editor's picker.
     pub fn broadcast_texts(&mut self) -> Result<Vec<crate::records::broadcast::TextSummary>, HistoryError> {
         crate::records::broadcast::index(&mut self.conn, &self.world)
+    }
+
+    /// Texts `ids` for the inline text editor (each that exists, how many places show it and
+    /// who), the tables' defaults for a new one, and the id a new one would get.
+    pub fn broadcast_read(&mut self, ids: &[u32]) -> Result<(Vec<crate::records::broadcast::text::TextRecord>, Record, u32), HistoryError> {
+        let (texts, defaults) = crate::records::broadcast::text::read(&mut self.conn, &self.world, self.patch, ids)?;
+        Ok((texts, defaults, crate::records::broadcast::next_id(&mut self.conn, &self.world)?))
     }
 
     /// A script, to edit beside whatever runs it (id 0 or one with no steps: an empty one).

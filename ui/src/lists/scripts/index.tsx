@@ -248,6 +248,7 @@ export function ScriptBox(p: {
     <StepsBox
       // Another script (Shared…, Custom) opens on its first step.
       key={s?.id ?? 0}
+      c={c}
       table={table}
       s={s ?? null}
       reading={want}

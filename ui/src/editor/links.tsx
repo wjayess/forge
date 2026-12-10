@@ -15,7 +15,7 @@ import { openWindow } from "../kit/windows";
 import type { Lookup } from "../kit/boxes";
 
 /** The editor windows a record can be opened in (their names in app/windows.ts). */
-export type EditorWindow = "creatures" | "gameobjects" | "items" | "quests" | "displays" | "factions" | "scripts" | "texts" | "conditions";
+export type EditorWindow = "creatures" | "gameobjects" | "items" | "quests" | "displays" | "factions" | "scripts" | "conditions";
 
 /** Open record `id` in another editor, once this one may be left. `props` go to that editor
  *  with the id (`fresh`: start on its first tab; the display editor's `from`). */

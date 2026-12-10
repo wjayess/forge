@@ -212,7 +212,7 @@ pub struct User {
 /// A script as read.
 pub struct ScriptRecord {
     pub key: Key,
-    /// Its steps, in order (a Say step names its texts; their words are the Texts editor's).
+    /// Its steps, in order (a Say step names its texts; they are edited in place, under its Lines).
     pub record: Record,
     pub users: Vec<User>,
 }
@@ -352,13 +352,26 @@ pub fn save_items(h: &mut History, conn: &mut Conn, s: &ScriptSave) -> Result<Ve
     record::diff_record(h, conn, &s.before, &s.after)
 }
 
-/// The items of every script saved beside a record, in one change.
-pub fn saves_items(h: &mut History, conn: &mut Conn, saves: &[ScriptSave]) -> Result<Vec<Item>, HistoryError> {
-    let mut items = Vec::new();
-    for s in saves {
-        items.extend(save_items(h, conn, s)?);
+/// The scripts edited beside a record and the texts their Say steps (or its gossip) show,
+/// saved in the record's change.
+#[derive(Default)]
+pub struct ScriptsSave {
+    pub scripts: Vec<ScriptSave>,
+    pub texts: Vec<crate::records::broadcast::text::TextSave>,
+}
+
+impl ScriptsSave {
+    /// The items of every script and text it carries.
+    pub fn items(&self, h: &mut History, conn: &mut Conn) -> Result<Vec<Item>, HistoryError> {
+        let mut items = Vec::new();
+        for s in &self.scripts {
+            items.extend(save_items(h, conn, s)?);
+        }
+        for t in &self.texts {
+            items.extend(t.items(h, conn)?);
+        }
+        Ok(items)
     }
-    Ok(items)
 }
 
 /// What deleting script `key` would do: its steps go; while anything runs it, it can't.

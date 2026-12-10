@@ -120,7 +120,7 @@ impl Plugin for WebPlugin {
                 Update,
                 (
                     (app::drive, app::hotkeys).chain().after(WebIn).before(editor::WebEditors),
-                    (display::sounds, item::calls, names::drive, pages::drive, script::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, creature::stats, quest::drops)
+                    (display::sounds, item::calls, names::drive, pages::drive, script::drive, text::drive, spawns::drive, shell::drive, gameobject::display_names, creature::display_names, creature::stats, quest::drops)
                         .in_set(editor::WebEditors),
                     // Replies the worker gave ([`crate::db::Db::answer`]), as they come.
                     answers.after(editor::WebEditors).before(WebSend),
@@ -132,7 +132,7 @@ impl Plugin for WebPlugin {
                 ),
             );
         app.world_mut().resource_mut::<WebCalls>().0.extend([
-            "app", "sound", "edit", "list", "loot", "lock", "names", "pages", "spawn", "settings", "find", "database", "changes", "history", "bar", "servers",
+            "app", "sound", "edit", "list", "loot", "lock", "names", "pages", "text", "spawn", "settings", "find", "database", "changes", "history", "bar", "servers",
             "minimap",
         ]);
         minimap::add(app);
@@ -144,7 +144,6 @@ impl Plugin for WebPlugin {
         editor::add::<crate::db::Quest>(app);
         editor::add::<crate::db::Faction>(app);
         editor::add::<crate::db::Script>(app);
-        editor::add::<crate::db::Text>(app);
         editor::add::<crate::db::Condition>(app);
     }
 }

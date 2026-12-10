@@ -2,8 +2,8 @@
 //! creatures say and show. One text can be shown from many places: an npc_text greeting, a
 //! gossip option, a script's Say step. Here: how many places show a text ([`uses`],
 //! [`elsewhere`]: a gossip greeting's words changed in place offer a copy of its own), every
-//! text's words for picking one ([`index`]: a Say step's lines) and the next free id.
-//! [`text`] is one text as the Texts editor edits it.
+//! text's words for picking one ([`index`]: the inline text editor's picker) and the next free
+//! id. [`text`] is texts as the inline text editor reads and saves them beside a record.
 
 pub mod text;
 
@@ -120,7 +120,7 @@ pub struct TextSummary {
     pub chat_type: u8,
 }
 
-/// Every text, for picking one (a Say step's lines) and the Texts editor's list.
+/// Every text, for picking one (the inline text editor's picker).
 pub fn index(conn: &mut Conn, world: &str) -> Result<Vec<TextSummary>, HistoryError> {
     let all: Vec<(u32, Option<String>, Option<String>, u8)> =
         conn.query(format!("SELECT `entry`, `male_text`, `female_text`, `chat_type` FROM {}.{} ORDER BY `entry`", q(world), q(TABLE)))?;

@@ -10,6 +10,7 @@ import type { EditorSpec, Loaded } from "../../editor/spec";
 import { Translations } from "../../editor/translations";
 import { Choice, IdBox, MoneyBox, NumberBox, Tags, options } from "../../kit/boxes";
 import { scriptsAttachment } from "../../lists/scripts";
+import { textsAttachment } from "../../lists/text";
 import { Importance, Zone } from "./general";
 import { OFFER_EMOTES, Scripts, TURNIN_EMOTES } from "./more";
 import { itemCells, Objectives, RowsBox } from "./objectives";
@@ -87,7 +88,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
     noun: "quest",
     plural: "quests",
     patches: { table: T, effective: (l) => l.effective ?? 0 },
-    attachments: [STARTERS, scriptsAttachment<Extra>()],
+    attachments: [STARTERS, scriptsAttachment<Extra>(), textsAttachment<Extra>()],
     tabs: [
       {
         name: "General",

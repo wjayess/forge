@@ -7,6 +7,7 @@ import { UserLines } from "../../editor/links";
 import type { EditorSpec, Loaded } from "../../editor/spec";
 import { StepsBox } from "../../lists/scripts/steps";
 import { stepsBlocker } from "../../lists/scripts/shared";
+import { textsAttachment } from "../../lists/text";
 import { C, Extra, Names, ownId } from "./shared";
 import { NewScript } from "./wizard";
 
@@ -18,8 +19,9 @@ function Steps(p: { c: C; n: Names }) {
     <StepsBox
       // Each script opens on its first step.
       key={c.loaded.id}
+      c={c}
       table={table}
-      s={{ table, id, edit: c.rec }}
+      s={{ table, id, read: c.loaded.record, edit: c.rec }}
       reading={false}
       title="Steps"
       help={p.n.help(table)}
@@ -38,6 +40,8 @@ export function spec(n: Names): Omit<EditorSpec<Extra>, "key"> {
     noun: "script",
     plural: "scripts",
     canDelete: true,
+    // The texts its Say steps show, edited in place, are saved with it.
+    attachments: [textsAttachment<Extra>()],
     wizard: (p) => <NewScript {...p} />,
     newHover: "Make a generic script: one other scripts can start",
 

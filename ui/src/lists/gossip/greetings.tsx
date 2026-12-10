@@ -1,5 +1,6 @@
 // The gossip box's Greetings: a framed box per text the menu can say (its condition, its
-// script, its variants with their chances and words). A greeting's script opens in its frame.
+// script, its variants with their chances and words: the inline text editor, lists/text/). A
+// greeting's script opens in its frame.
 
 import { useState } from "react";
 import { float, int, RecordData, Row, rows, rowsMut, setFloat, setInt } from "../../data/record";
@@ -7,7 +8,7 @@ import { ConditionBox, conditionFrom } from "../../editor/condition";
 import { Copy, Help } from "../../kit/basics";
 import { NumberBox } from "../../kit/boxes";
 import { Host } from "../attached";
-import { newBroadcast, Words } from "../broadcast";
+import { newBroadcast, TextEditor } from "../text";
 import { ScriptBox, ScriptLink, useScriptsRead } from "../scripts";
 import { addGreeting, dropIfUnused, Edit, elsewhere, GossipInfo, MENU, NPC_TEXT, reserve, SCRIPTS, textRow, VARIANTS } from "./shared";
 
@@ -135,13 +136,18 @@ function Variants(p: { h: Host; d: RecordData; t: number; info: GossipInfo; edit
       {slots.map((s, n) => {
         const b = Math.max(0, int(nt, `BroadcastTextID${s}`));
         const words = (
-          <Words
-            d={d}
-            b={b}
-            others={elsewhere(d, info, b)}
-            edit={edit}
-            newId={() => reserve(h, info, 0, 1).broadcast}
-            onCopy={(to) => void withText((r) => setInt(r, `BroadcastTextID${s}`, to))}
+          <TextEditor
+            c={h.c}
+            id={b}
+            local={{ d, edit, others: elsewhere(d, info, b), newId: () => reserve(h, info, 0, 1).broadcast }}
+            onPick={(to) =>
+              void edit((x) => {
+                const r = rowsMut(x, NPC_TEXT).find((y) => int(y, "ID") === t);
+                if (!r) return;
+                setInt(r, `BroadcastTextID${s}`, to);
+                dropIfUnused(x, info, b);
+              })
+            }
           />
         );
         if (!many) return <div key={s}>{words}</div>;

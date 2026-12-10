@@ -3,7 +3,7 @@
 //! every table's scripts share one list.
 
 use super::*;
-use crate::records::scripts::{self, Key, ScriptRecord, ScriptSave, Summary};
+use crate::records::scripts::{self, Key, ScriptRecord, ScriptSave, ScriptsSave, Summary};
 
 pub struct Script;
 
@@ -22,7 +22,8 @@ impl RecordKind for Script {
     const PLURAL: &'static str = "scripts";
     type Loaded = ScriptRecord;
     type Catalog = Vec<Summary>;
-    type Save = ();
+    /// The texts its Say steps show (and any script it starts), edited in place.
+    type Save = ScriptsSave;
     type New = NewScript;
 
     fn id(loaded: &ScriptRecord) -> u32 {
@@ -41,13 +42,21 @@ impl RecordKind for Script {
         s.script(key(id)?)
     }
 
-    fn save(s: &mut Session, before: &ScriptRecord, after: &Record, _: &(), label: &str) -> Result<Saved, HistoryError> {
+    fn save(s: &mut Session, before: &ScriptRecord, after: &Record, with: &ScriptsSave, label: &str) -> Result<Saved, HistoryError> {
         let save = ScriptSave { table: before.key.table, id: before.key.id, before: before.record.clone(), after: after.clone() };
-        let items = scripts::save_items(&mut s.history, &mut s.conn, &save)?;
+        let mut items = scripts::save_items(&mut s.history, &mut s.conn, &save)?;
+        // Its own steps are the record's: one carried beside it as well would be written twice.
+        let mine = |x: &&ScriptSave| x.table.table == before.key.table.table && x.id == before.key.id;
+        for x in with.scripts.iter().filter(|x| !mine(x)) {
+            items.extend(scripts::save_items(&mut s.history, &mut s.conn, x)?);
+        }
+        for t in &with.texts {
+            items.extend(t.items(&mut s.history, &mut s.conn)?);
+        }
         Ok(Saved { rows: s.record_save::<Self>(label, &items)?, id: before.key.pack() })
     }
 
-    fn after_save(s: &mut Session, saved: &Saved, _: &(), label: &str) {
+    fn after_save(s: &mut Session, saved: &Saved, _: &ScriptsSave, label: &str) {
         s.changed(saved.message(label));
     }
 

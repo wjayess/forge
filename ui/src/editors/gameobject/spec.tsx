@@ -10,6 +10,7 @@ import { lockAttachment } from "../../lists/lock";
 import { pagesAttachment } from "../../lists/pages";
 import { listsAttachment } from "../../lists/attached";
 import { scriptsAttachment } from "../../lists/scripts";
+import { textsAttachment } from "../../lists/text";
 import { interactions } from "./interactions";
 import { Loot } from "./loot";
 import { QuestOnly, Quests } from "./quests";
@@ -22,7 +23,7 @@ export function spec(n: Names, st: State): Omit<EditorSpec<Extra>, "key"> {
     noun: "gameobject",
     plural: "gameobjects",
     patches: { table: T, effective: (l) => l.effective ?? 0 },
-    attachments: [listsAttachment<Extra>("object"), lockAttachment<Extra>("object", kindColumn(n, "lock")), pagesAttachment<Extra>("object", kindColumn(n, "page")), scriptsAttachment<Extra>()],
+    attachments: [listsAttachment<Extra>("object"), lockAttachment<Extra>("object", kindColumn(n, "lock")), pagesAttachment<Extra>("object", kindColumn(n, "page")), scriptsAttachment<Extra>(), textsAttachment<Extra>()],
     canDelete: true,
     spawns: "gameobject",
     newHover: "Make a gameobject step by step",

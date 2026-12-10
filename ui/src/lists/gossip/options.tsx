@@ -4,18 +4,17 @@
 import { ReactNode, useState } from "react";
 import { int, RecordData, Row, rows, rowsMut, setInt, setText, text } from "../../data/record";
 import { ConditionBox, conditionFrom } from "../../editor/condition";
-import { Help } from "../../kit/basics";
 import { Choice, IdBox, Option, TextBox } from "../../kit/boxes";
 import { Col, ListBox } from "../../kit/listbox";
 import { Host, useListLookup } from "../attached";
 import { TARGETS } from "../../data/targets";
-import { BROADCAST, btRow, copyBroadcast } from "../broadcast";
+import { TextEditor } from "../text";
 import { ScriptBox, ScriptLink, useScriptsRead } from "../scripts";
 import { addOption, dropIfUnused, Edit, elsewhere, GossipInfo, OPTION_LOCALES, OPTIONS, reserve, SCRIPTS } from "./shared";
 
 const OPTION_COLUMNS: Col[] = [
   { heading: "Icon", help: "The small picture before the line (a speech bubble, a bag, a book …)." },
-  { heading: "Text", help: 'The line the player clicks. "text N" under it: its words are broadcast text N, edited in place.', fill: true, least: 180 },
+  { heading: "Text", help: "The line the player clicks: its own words, or a broadcast text (picked by its words or id, and edited right here: how it's said, its emotes and translations under it).", fill: true, least: 180 },
   {
     heading: "Does",
     help: 'What clicking it does: talk (then opens another menu, closes the window, or stays), or one of the services (vendor, trainer, flight master …). Picking one sets the service it needs and its usual icon. ⏵ opens the menu it leads to, here. "marks map point": puts a flag on the player\'s map (points_of_interest); "and does": its script (gossip_scripts), steps the server runs when it\'s clicked; ⏵ opens them under the options, + Script makes one.',
@@ -60,52 +59,23 @@ export function Options(p: { h: Host; d: RecordData; id: number; info: GossipInf
     const flag = int(r, "npc_option_npcflag");
     const needs = info.npc_flags.filter(([bit]) => (flag & bit) !== 0).map(([, n]) => n);
     const poi = int(r, "action_poi_id");
-    const bt = b !== 0 ? btRow(d, b) : undefined;
-    const n = b !== 0 ? elsewhere(d, info, b) : 0;
     return [
       <Choice key="i" value={int(r, "option_icon")} options={icons} onChange={(v) => void setOpt(i, (x) => setInt(x, "option_icon", v))} />,
       <span className="col" key="t" style={{ alignItems: "stretch", flex: 1, minWidth: 0 }}>
         {b === 0 ? (
           <TextBox value={text(r, "option_text")} onChange={(v) => void setOpt(i, (x) => setText(x, "option_text", v))} />
-        ) : bt ? (
-          <>
-            <TextBox
-              value={text(bt, "male_text")}
-              onChange={(v) =>
-                void edit((x) => {
-                  const y = rowsMut(x, BROADCAST).find((z) => int(z, "entry") === b);
-                  if (!y) return;
-                  const follows = text(y, "female_text") === text(y, "male_text");
-                  setText(y, "male_text", v);
-                  if (follows) setText(y, "female_text", v);
-                })
-              }
-            />
-            <span className="row wrap">
-              <span className="weak">{`text ${b}`}</span>
-              {n > 0 && (
-                <>
-                  <span className="amber">{`used in ${n} other place${n === 1 ? "" : "s"}`}</span>
-                  <Help text="These words are also used elsewhere: an edit changes them there too. Make its own copy gives this option the same words under a new id." />
-                  <button
-                    className="small"
-                    title="The same words under a new id, used only here"
-                    onClick={() => {
-                      const ids = reserve(h, info, 0, 1);
-                      void edit((x) => {
-                        copyBroadcast(x, b, ids.broadcast);
-                        setInt(rowsMut(x, OPTIONS)[i], "option_broadcast_text", ids.broadcast);
-                      });
-                    }}
-                  >
-                    Make its own copy
-                  </button>
-                </>
-              )}
-            </span>
-          </>
         ) : (
-          <span className="red">{`text ${b} is missing`}</span>
+          <TextEditor
+            c={h.c}
+            id={b}
+            local={{ d, edit, others: elsewhere(d, info, b), newId: () => reserve(h, info, 0, 1).broadcast }}
+            onPick={(to) =>
+              void edit((x) => {
+                setInt(rowsMut(x, OPTIONS)[i], "option_broadcast_text", to);
+                dropIfUnused(x, info, b);
+              })
+            }
+          />
         )}
       </span>,
       <span className="col" key="d">
